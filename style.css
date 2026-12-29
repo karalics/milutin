@@ -22,11 +22,12 @@ html, body {
   width: min(96vw, calc(92vh * (640 / 360)));
   aspect-ratio: 640 / 360;
   background: #000;
-  border: 3px solid #3a352b;
+  border: 3px solid #594a3a;
   box-shadow:
-    0 0 0 2px #111,
-    0 0 32px rgba(255, 136, 0, 0.22),
-    inset 0 0 40px rgba(0, 0, 0, 0.8);
+    0 0 0 2px #14100e,
+    0 0 42px rgba(255, 130, 20, 0.28),
+    0 18px 50px rgba(0, 0, 0, 0.85),
+    inset 0 0 40px rgba(0, 0, 0, 0.85);
   overflow: hidden;
 }
 

@@ -1,7 +1,8 @@
-// Prozedurale Retro-Pixel-Texturen, Sprites, Waffen und Duke-HUD-Porträt
+// Hochwertige prozedurale 90er-Jahre-VGA-Pixel-Art-Texturen (128x128),
+// detaillierte Sprites (96x96), Waffen (280x165) & Duke-HUD-Porträt (64x64)
 window.DukeTextures = (function () {
-  const TEX_SIZE = 64;
-  const SPRITE_SIZE = 64;
+  const TEX_SIZE = 128;
+  const SPRITE_SIZE = 96;
 
   function makeCanvas(w, h) {
     const c = document.createElement("canvas");
@@ -16,7 +17,6 @@ window.DukeTextures = (function () {
     return ctx;
   }
 
-  // Deterministischer Zufallsgenerator für konsistente Pixel-Texturen
   function seededRand(seed) {
     let s = seed >>> 0;
     return function () {
@@ -27,429 +27,643 @@ window.DukeTextures = (function () {
 
   function toPixelBuffer(canvas) {
     const ctx = makeCtx(canvas);
+    const w = canvas.width;
+    const h = canvas.height;
     return {
       canvas,
-      width: canvas.width,
-      height: canvas.height,
-      data: ctx.getImageData(0, 0, canvas.width, canvas.height).data
+      width: w,
+      height: h,
+      data: ctx.getImageData(0, 0, w, h).data,
+      emissive: new Uint8Array(w * h)
     };
   }
 
-  // ==================== WANDTEXTUREN (64x64) ====================
+  function markEmissive(buf, x, y, w, h) {
+    const x0 = Math.max(0, Math.floor(x));
+    const y0 = Math.max(0, Math.floor(y));
+    const x1 = Math.min(buf.width, Math.floor(x + w));
+    const y1 = Math.min(buf.height, Math.floor(y + h));
+    for (let py = y0; py < y1; py++) {
+      const row = py * buf.width;
+      for (let px = x0; px < x1; px++) {
+        buf.emissive[row + px] = 255;
+      }
+    }
+  }
+
+  // Hilfsfunktion: Neon-Röhre mit weichem Glow-Halo zeichnen
+  function drawNeonTube(ctx, x, y, w, h, coreColor, midColor, glowColor) {
+    // Äußerer Glow
+    ctx.fillStyle = glowColor;
+    ctx.fillRect(x - 4, y - 5, w + 8, h + 10);
+    ctx.fillRect(x - 2, y - 3, w + 4, h + 6);
+    // Mittelröhre
+    ctx.fillStyle = midColor;
+    ctx.fillRect(x, y, w, h);
+    // Heller Kern
+    ctx.fillStyle = coreColor;
+    ctx.fillRect(x + 2, y + 1, w - 4, Math.max(2, Math.floor(h * 0.4)));
+  }
+
+  // Hilfsfunktion: Gebürsteter Beton / Metal-Grund mit realistischer Körnung
+  function paintNoise(ctx, w, h, baseR, baseG, baseB, amp, rnd, count) {
+    for (let i = 0; i < count; i++) {
+      const n = Math.floor((rnd() - 0.5) * amp);
+      const x = Math.floor(rnd() * w);
+      const y = Math.floor(rnd() * h);
+      const sz = rnd() > 0.7 ? 3 : 2;
+      ctx.fillStyle = `rgb(${Math.max(0, Math.min(255, baseR + n))},${Math.max(0, Math.min(255, baseG + n))},${Math.max(0, Math.min(255, baseB + n))})`;
+      ctx.fillRect(x, y, sz, sz);
+    }
+  }
+
+  // ==================== WANDTEXTUREN (128x128) ====================
   function buildWallTextures() {
     const walls = {};
 
-    // 1: Industrie-Beton + Neon-Leuchtstreifen (Neo-Los Angeles / Duke3D Stil)
+    // 1: Neo-Industrie-Betonplatten + Cyan & Magenta Neon-Leisten + Rohre
     {
       const c = makeCanvas(TEX_SIZE, TEX_SIZE);
       const ctx = makeCtx(c);
       const rnd = seededRand(101);
-      ctx.fillStyle = "#4e4b52";
-      ctx.fillRect(0, 0, 64, 64);
-      // Beton-Körnung
-      for (let i = 0; i < 650; i++) {
-        const v = 60 + Math.floor(rnd() * 45);
-        ctx.fillStyle = `rgb(${v},${v - 2},${v + 4})`;
-        ctx.fillRect(Math.floor(rnd() * 64), Math.floor(rnd() * 64), 2, 2);
+      ctx.fillStyle = "#4a4852";
+      ctx.fillRect(0, 0, 128, 128);
+      paintNoise(ctx, 128, 128, 74, 72, 82, 34, rnd, 1800);
+
+      // Betonplatten mit 3D-Kanten-Highlights und Schattenfugen
+      for (let py = 0; py < 128; py += 64) {
+        for (let px = 0; px < 128; px += 64) {
+          // Schattenfuge unten/rechts, Highlight oben/links
+          ctx.fillStyle = "#232128";
+          ctx.fillRect(px, py + 61, 64, 3);
+          ctx.fillRect(px + 61, py, 3, 64);
+          ctx.fillStyle = "#6e6b7a";
+          ctx.fillRect(px + 2, py + 2, 58, 2);
+          ctx.fillRect(px + 2, py + 2, 2, 58);
+          // Rost-/Wasserlaufspuren
+          for (let s = 0; s < 4; s++) {
+            const sx = px + 8 + Math.floor(rnd() * 48);
+            const len = 10 + Math.floor(rnd() * 24);
+            ctx.fillStyle = "rgba(28, 22, 26, 0.28)";
+            ctx.fillRect(sx, py + 4, 3, len);
+          }
+        }
       }
-      // Betonplatten-Fugen
-      ctx.fillStyle = "#2b292e";
-      ctx.fillRect(0, 0, 64, 3);
-      ctx.fillRect(0, 61, 64, 3);
-      ctx.fillRect(0, 0, 3, 64);
-      ctx.fillRect(61, 0, 3, 64);
-      ctx.fillRect(0, 31, 64, 2);
-      // Dübellöcher
-      ctx.fillStyle = "#1c1a1f";
-      [[6, 6], [55, 6], [6, 55], [55, 55], [6, 25], [55, 25]].forEach(([x, y]) => {
-        ctx.fillRect(x, y, 3, 3);
+      // Stahl-Eckbeschläge & Nieten
+      [[8, 8], [116, 8], [8, 116], [116, 116], [8, 54], [116, 54], [8, 74], [116, 74]].forEach(([x, y]) => {
+        ctx.fillStyle = "#1a181f";
+        ctx.fillRect(x - 3, y - 3, 7, 7);
+        ctx.fillStyle = "#8b8899";
+        ctx.fillRect(x - 2, y - 2, 3, 3);
       });
-      // Neon-Cyan & Magenta Zierleiste
-      ctx.fillStyle = "#1d1b24";
-      ctx.fillRect(0, 34, 64, 12);
-      ctx.fillStyle = "#00e5ff";
-      ctx.fillRect(2, 36, 60, 3);
-      ctx.fillStyle = "#ff2e93";
-      ctx.fillRect(2, 41, 60, 3);
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(4, 36, 16, 1);
-      ctx.fillRect(38, 41, 18, 1);
-      walls[1] = toPixelBuffer(c);
+      // Horizontale Metall-Schiene in der Mitte
+      ctx.fillStyle = "#191822";
+      ctx.fillRect(0, 66, 128, 24);
+      ctx.fillStyle = "#323142";
+      ctx.fillRect(0, 67, 128, 3);
+      ctx.fillStyle = "#0e0d14";
+      ctx.fillRect(0, 87, 128, 3);
+      // Neon-Leuchtröhren (Cyan oben, Magenta unten)
+      drawNeonTube(ctx, 6, 70, 116, 6, "#d8ffff", "#00e5ff", "rgba(0, 200, 255, 0.28)");
+      drawNeonTube(ctx, 6, 80, 116, 6, "#ffd6ee", "#ff2e93", "rgba(255, 46, 147, 0.28)");
+      // Halteklammern für Neon-Röhren
+      ctx.fillStyle = "#18181f";
+      [16, 62, 108].forEach(kx => {
+        ctx.fillRect(kx, 68, 6, 9);
+        ctx.fillRect(kx, 78, 6, 9);
+      });
+
+      const buf = toPixelBuffer(c);
+      markEmissive(buf, 8, 70, 112, 6);
+      markEmissive(buf, 8, 80, 112, 6);
+      walls[1] = buf;
     }
 
-    // 2: Alien- / Tech-Wand (dunkles Metall mit grün-leuchtenden Adern)
+    // 2: Alien- / Bio-Tech-Wand (Panzerplatten + grüne Energiekern-Röhren)
     {
       const c = makeCanvas(TEX_SIZE, TEX_SIZE);
       const ctx = makeCtx(c);
       const rnd = seededRand(202);
-      ctx.fillStyle = "#252b29";
-      ctx.fillRect(0, 0, 64, 64);
-      for (let y = 0; y < 64; y += 8) {
-        for (let x = 0; x < 64; x += 16) {
-          const shade = 32 + Math.floor(rnd() * 18);
-          ctx.fillStyle = `rgb(${shade},${shade + 10},${shade + 5})`;
-          ctx.fillRect(x + 1, y + 1, 14, 6);
+      ctx.fillStyle = "#1e2724";
+      ctx.fillRect(0, 0, 128, 128);
+
+      // Strukturierte Metallpaneele mit abgeschrägten Kanten
+      for (let y = 0; y < 128; y += 16) {
+        for (let x = 0; x < 128; x += 32) {
+          const v = 26 + Math.floor(rnd() * 16);
+          ctx.fillStyle = `rgb(${v},${v + 12},${v + 7})`;
+          ctx.fillRect(x + 2, y + 2, 28, 13);
+          ctx.fillStyle = "#3b5248";
+          ctx.fillRect(x + 2, y + 2, 28, 2);
+          ctx.fillStyle = "#0c110f";
+          ctx.fillRect(x + 2, y + 13, 28, 2);
         }
       }
-      // Vertikale Tech-Säulen & Rohre
-      ctx.fillStyle = "#121614";
-      ctx.fillRect(28, 0, 8, 64);
-      ctx.fillStyle = "#39ff6a";
-      ctx.fillRect(30, 2, 4, 60);
-      ctx.fillStyle = "#b8ffcc";
-      ctx.fillRect(31, 6, 2, 12);
-      ctx.fillRect(31, 38, 2, 14);
-      // Lüftungsschlitze links
-      ctx.fillStyle = "#101412";
-      for (let y = 10; y < 54; y += 6) {
-        ctx.fillRect(6, y, 16, 3);
+      // Lüftungsgitter links und rechts
+      ctx.fillStyle = "#0b110e";
+      for (let y = 14; y < 114; y += 10) {
+        ctx.fillRect(8, y, 24, 5);
+        ctx.fillRect(96, y, 24, 5);
+        ctx.fillStyle = "#354a40";
+        ctx.fillRect(8, y + 5, 24, 2);
+        ctx.fillRect(96, y + 5, 24, 2);
+        ctx.fillStyle = "#0b110e";
       }
-      walls[2] = toPixelBuffer(c);
+      // Zentraler Energiekern-Schacht
+      ctx.fillStyle = "#0d1411";
+      ctx.fillRect(46, 0, 36, 128);
+      ctx.fillStyle = "#2d4239";
+      ctx.fillRect(48, 4, 32, 120);
+      ctx.fillStyle = "#101a15";
+      ctx.fillRect(54, 8, 20, 112);
+      // Leuchtende Plasma-Adern mit Glow
+      ctx.fillStyle = "rgba(40, 255, 110, 0.28)";
+      ctx.fillRect(48, 10, 32, 108);
+      ctx.fillStyle = "#28e864";
+      ctx.fillRect(58, 8, 12, 112);
+      ctx.fillStyle = "#b8ffd0";
+      ctx.fillRect(61, 14, 6, 28);
+      ctx.fillRect(61, 58, 6, 28);
+      ctx.fillRect(61, 98, 6, 16);
+      // Metallische Querstreben
+      ctx.fillStyle = "#3e5249";
+      [36, 84].forEach(by => {
+        ctx.fillRect(46, by, 36, 6);
+        ctx.fillStyle = "#6b8779";
+        ctx.fillRect(46, by, 36, 2);
+        ctx.fillStyle = "#3e5249";
+      });
+
+      const buf = toPixelBuffer(c);
+      markEmissive(buf, 57, 10, 14, 108);
+      walls[2] = buf;
     }
 
-    // 3: Gefahren-Säule / Warnbeton (Gelb-Schwarz)
+    // 3: Hazard-Säule / Warnbeton (Detaillierte gelb-schwarze Warnstreifen)
     {
       const c = makeCanvas(TEX_SIZE, TEX_SIZE);
       const ctx = makeCtx(c);
       const rnd = seededRand(303);
-      ctx.fillStyle = "#56524a";
-      ctx.fillRect(0, 0, 64, 64);
-      for (let i = 0; i < 450; i++) {
-        const v = 55 + Math.floor(rnd() * 45);
-        ctx.fillStyle = `rgb(${v},${v - 3},${v - 7})`;
-        ctx.fillRect(Math.floor(rnd() * 64), Math.floor(rnd() * 64), 2, 2);
-      }
+      ctx.fillStyle = "#5a554c";
+      ctx.fillRect(0, 0, 128, 128);
+      paintNoise(ctx, 128, 128, 88, 84, 76, 36, rnd, 1100);
+
+      // Massiver Stahlrahmen
       ctx.fillStyle = "#24211e";
-      ctx.fillRect(0, 0, 64, 4);
-      ctx.fillRect(0, 60, 64, 4);
-      ctx.fillRect(0, 0, 4, 64);
-      ctx.fillRect(60, 0, 4, 64);
-      // Diagonal-Warnstreifen oben und unten
-      for (let band of [8, 44]) {
+      ctx.fillRect(0, 0, 128, 10);
+      ctx.fillRect(0, 118, 128, 10);
+      ctx.fillRect(0, 0, 10, 128);
+      ctx.fillRect(118, 0, 10, 128);
+      ctx.fillStyle = "#787166";
+      ctx.fillRect(10, 10, 108, 3);
+      ctx.fillRect(10, 10, 3, 108);
+
+      // Diagonal-Warnstreifen oben & unten mit Kratzern
+      [16, 92].forEach(band => {
         ctx.save();
         ctx.beginPath();
-        ctx.rect(4, band, 56, 12);
+        ctx.rect(10, band, 108, 22);
         ctx.clip();
-        ctx.fillStyle = "#e6a800";
-        ctx.fillRect(0, band, 64, 12);
+        ctx.fillStyle = "#e8a800";
+        ctx.fillRect(0, band, 128, 22);
         ctx.fillStyle = "#181512";
-        for (let x = -20; x < 84; x += 12) {
+        for (let x = -30; x < 160; x += 20) {
           ctx.beginPath();
           ctx.moveTo(x, band);
-          ctx.lineTo(x + 6, band);
-          ctx.lineTo(x - 2, band + 12);
-          ctx.lineTo(x - 8, band + 12);
+          ctx.lineTo(x + 10, band);
+          ctx.lineTo(x - 6, band + 22);
+          ctx.lineTo(x - 16, band + 22);
           ctx.fill();
         }
+        // Gebrauchsspuren / Schrammen
+        for (let s = 0; s < 40; s++) {
+          ctx.fillStyle = "rgba(40, 35, 30, 0.25)";
+          ctx.fillRect(Math.floor(rnd() * 128), band + Math.floor(rnd() * 22), 4, 2);
+        }
         ctx.restore();
-      }
-      // Mittlere Metallplatte
-      ctx.fillStyle = "#6c675e";
-      ctx.fillRect(10, 24, 44, 16);
-      ctx.fillStyle = "#36332e";
-      ctx.fillRect(12, 26, 40, 12);
-      ctx.fillStyle = "#ff4400";
-      ctx.fillRect(26, 29, 12, 6);
-      ctx.fillStyle = "#ffaa66";
-      ctx.fillRect(28, 30, 4, 2);
-      walls[3] = toPixelBuffer(c);
+      });
+
+      // Mittlere Industrie-Warnplatte mit roter Statusleuchte
+      ctx.fillStyle = "#2b2824";
+      ctx.fillRect(18, 46, 92, 34);
+      ctx.fillStyle = "#6e685e";
+      ctx.fillRect(20, 48, 88, 30);
+      ctx.fillStyle = "#3d3933";
+      ctx.fillRect(23, 51, 82, 24);
+      // Rote Warnleuchte mit Glow
+      ctx.fillStyle = "rgba(255, 60, 20, 0.35)";
+      ctx.fillRect(48, 53, 32, 20);
+      ctx.fillStyle = "#cc1f10";
+      ctx.fillRect(54, 57, 20, 12);
+      ctx.fillStyle = "#ff6644";
+      ctx.fillRect(56, 59, 10, 5);
+      ctx.fillStyle = "#ffd0c0";
+      ctx.fillRect(57, 59, 4, 2);
+
+      const buf = toPixelBuffer(c);
+      markEmissive(buf, 54, 57, 20, 12);
+      walls[3] = buf;
     }
 
-    // 4: Security-Wand (dunkles Metall, roter Alarmstreifen)
+    // 4: Security-Alarm-Wand (gebürsteter Stahl, roter Lichtkegel & Alarmleuchte)
     {
       const c = makeCanvas(TEX_SIZE, TEX_SIZE);
       const ctx = makeCtx(c);
       const rnd = seededRand(404);
-      ctx.fillStyle = "#2a262d";
-      ctx.fillRect(0, 0, 64, 64);
-      for (let y = 0; y < 64; y += 16) {
-        ctx.fillStyle = "#18161c";
-        ctx.fillRect(0, y, 64, 2);
-        ctx.fillStyle = "#3b3540";
-        ctx.fillRect(0, y + 2, 64, 2);
+      ctx.fillStyle = "#292530";
+      ctx.fillRect(0, 0, 128, 128);
+
+      for (let y = 0; y < 128; y += 32) {
+        ctx.fillStyle = "#15121a";
+        ctx.fillRect(0, y, 128, 3);
+        ctx.fillStyle = "#453e52";
+        ctx.fillRect(0, y + 3, 128, 3);
       }
-      for (let i = 0; i < 350; i++) {
-        const v = 30 + Math.floor(rnd() * 30);
-        ctx.fillStyle = `rgb(${v},${v - 4},${v})`;
-        ctx.fillRect(Math.floor(rnd() * 64), Math.floor(rnd() * 64), 2, 2);
+      paintNoise(ctx, 128, 128, 44, 40, 52, 26, rnd, 1200);
+
+      // Warnband & Warnsymbol in der Mitte
+      ctx.fillStyle = "#5e0d15";
+      ctx.fillRect(0, 48, 128, 22);
+      ctx.fillStyle = "#ff2038";
+      ctx.fillRect(0, 52, 128, 6);
+      ctx.fillStyle = "#ff99a6";
+      ctx.fillRect(8, 53, 30, 2);
+      ctx.fillRect(90, 53, 30, 2);
+      ctx.fillStyle = "#140508";
+      for (let x = 12; x < 120; x += 16) {
+        ctx.fillRect(x, 61, 6, 6);
       }
-      // Rotes Warnband
-      ctx.fillStyle = "#7a1018";
-      ctx.fillRect(0, 26, 64, 12);
-      ctx.fillStyle = "#ff2438";
-      ctx.fillRect(0, 28, 64, 3);
-      ctx.fillStyle = "#ff8894";
-      ctx.fillRect(4, 28, 14, 2);
-      ctx.fillRect(44, 28, 14, 2);
-      // Warnleuchte
-      ctx.fillStyle = "#111";
-      ctx.fillRect(22, 44, 20, 12);
-      ctx.fillStyle = "#ff2a2a";
-      ctx.fillRect(25, 47, 14, 6);
-      ctx.fillStyle = "#ffbbbb";
-      ctx.fillRect(27, 48, 4, 2);
-      walls[4] = toPixelBuffer(c);
+
+      // Große rote Alarmleuchte oben mit Lichtschein nach unten
+      ctx.fillStyle = "#110d14";
+      ctx.fillRect(42, 82, 44, 28);
+      ctx.fillStyle = "#382f42";
+      ctx.fillRect(44, 84, 40, 24);
+      ctx.fillStyle = "rgba(255, 30, 50, 0.32)";
+      ctx.fillRect(30, 60, 68, 54);
+      ctx.fillStyle = "#ff1e38";
+      ctx.fillRect(50, 89, 28, 14);
+      ctx.fillStyle = "#ff99a8";
+      ctx.fillRect(54, 91, 10, 5);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(55, 91, 4, 2);
+
+      const buf = toPixelBuffer(c);
+      markEmissive(buf, 0, 52, 128, 6);
+      markEmissive(buf, 50, 89, 28, 14);
+      walls[4] = buf;
     }
 
-    // 5: Exit-Wand (Industrie-Rahmen mit grün leuchtendem EXIT-Schild)
+    // 5: EXIT-Wand (hochwertiges leuchtendes grünes EXIT-Schild)
     {
       const c = makeCanvas(TEX_SIZE, TEX_SIZE);
       const ctx = makeCtx(c);
-      ctx.fillStyle = "#35393c";
-      ctx.fillRect(0, 0, 64, 64);
-      ctx.fillStyle = "#1d2022";
-      ctx.fillRect(0, 0, 64, 4);
-      ctx.fillRect(0, 60, 64, 4);
-      ctx.fillRect(0, 0, 4, 64);
-      ctx.fillRect(60, 0, 4, 64);
-      // Grünes Leuchtschild
-      ctx.fillStyle = "#0b3d1f";
-      ctx.fillRect(8, 14, 48, 24);
+      const rnd = seededRand(505);
+      ctx.fillStyle = "#343b3f";
+      ctx.fillRect(0, 0, 128, 128);
+      paintNoise(ctx, 128, 128, 54, 60, 64, 24, rnd, 900);
+      // Türrahmen
+      ctx.fillStyle = "#181c1f";
+      ctx.fillRect(0, 0, 128, 8);
+      ctx.fillRect(0, 120, 128, 8);
+      ctx.fillRect(0, 0, 8, 128);
+      ctx.fillRect(120, 0, 8, 128);
+      // Grüner Neon-Glow um das EXIT-Schild
+      ctx.fillStyle = "rgba(40, 255, 120, 0.22)";
+      ctx.fillRect(10, 26, 108, 56);
+      // Schild
+      ctx.fillStyle = "#082e18";
+      ctx.fillRect(14, 30, 100, 48);
       ctx.strokeStyle = "#38ff80";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(8, 14, 48, 24);
-      ctx.fillStyle = "#4cff92";
-      ctx.font = "bold 15px monospace";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(14, 30, 100, 48);
+      ctx.fillStyle = "#c8ffe0";
+      ctx.font = "bold 34px monospace";
       ctx.textAlign = "center";
-      ctx.fillText("EXIT", 32, 31);
-      // Grüner Pfeil darunter
-      ctx.fillStyle = "#2de66e";
-      ctx.fillRect(26, 46, 12, 8);
-      walls[5] = toPixelBuffer(c);
+      ctx.fillText("EXIT", 64, 66);
+      // Grüner Richtungspfeil unten
+      ctx.fillStyle = "#33ff77";
+      ctx.fillRect(50, 88, 28, 16);
+      ctx.fillStyle = "#aaffcc";
+      ctx.fillRect(54, 90, 20, 4);
+
+      const buf = toPixelBuffer(c);
+      markEmissive(buf, 14, 30, 100, 48);
+      markEmissive(buf, 50, 88, 28, 16);
+      walls[5] = buf;
     }
 
-    // 6: Neon-Mauerwerk / Kanalisations-Ziegel (Duke3D L.A. Rumble Flair)
+    // 6: Neo-Ziegelmauer (Duke3D L.A. Rumble Stil mit leuchtender Magenta-Neonröhre!)
     {
       const c = makeCanvas(TEX_SIZE, TEX_SIZE);
       const ctx = makeCtx(c);
       const rnd = seededRand(606);
-      ctx.fillStyle = "#2c2230";
-      ctx.fillRect(0, 0, 64, 64);
-      for (let y = 0; y < 64; y += 8) {
-        const offset = (y / 8) % 2 === 0 ? 0 : 8;
-        for (let x = -16; x < 64; x += 16) {
+      ctx.fillStyle = "#1b141f";
+      ctx.fillRect(0, 0, 128, 128);
+
+      // Detailreiche Ziegelsteine mit individueller Schattierung
+      for (let y = 0; y < 128; y += 16) {
+        const offset = (y / 16) % 2 === 0 ? 0 : 16;
+        for (let x = -32; x < 128; x += 32) {
           const bx = x + offset;
-          const r = 58 + Math.floor(rnd() * 26);
-          ctx.fillStyle = `rgb(${r},${Math.floor(r * 0.72)},${Math.floor(r * 0.85)})`;
-          ctx.fillRect(bx + 1, y + 1, 14, 6);
+          const r = 58 + Math.floor(rnd() * 28);
+          const g = Math.floor(r * 0.56);
+          const b = Math.floor(r * 0.74);
+          ctx.fillStyle = `rgb(${r},${g},${b})`;
+          ctx.fillRect(bx + 2, y + 2, 28, 13);
+          // Ziegel-Highlight oben & Schatten unten
+          ctx.fillStyle = `rgb(${r + 18},${g + 12},${b + 16})`;
+          ctx.fillRect(bx + 2, y + 2, 28, 2);
+          ctx.fillStyle = `rgb(${Math.max(0, r - 22)},${Math.max(0, g - 14)},${Math.max(0, b - 18)})`;
+          ctx.fillRect(bx + 2, y + 13, 28, 2);
         }
       }
-      ctx.fillStyle = "#17111a";
-      for (let y = 0; y < 64; y += 8) {
-        ctx.fillRect(0, y, 64, 1);
+
+      // Gebogene Metall-Wasserleitung oben
+      ctx.fillStyle = "#1e1c26";
+      ctx.fillRect(0, 10, 128, 12);
+      ctx.fillStyle = "#4c4a5c";
+      ctx.fillRect(0, 12, 128, 4);
+      ctx.fillStyle = "#262433";
+      ctx.fillRect(28, 8, 10, 16);
+      ctx.fillRect(92, 8, 10, 16);
+
+      // Neon-Röhre in Halterung + kräftiger Magenta-Glow auf den Ziegeln!
+      ctx.fillStyle = "#140814";
+      ctx.fillRect(0, 54, 128, 20);
+      drawNeonTube(ctx, 4, 59, 120, 10, "#ffe6f4", "#ff1e8e", "rgba(255, 30, 142, 0.36)");
+      ctx.fillStyle = "#1a1822";
+      [14, 62, 112].forEach(kx => ctx.fillRect(kx, 56, 6, 16));
+
+      const buf = toPixelBuffer(c);
+      markEmissive(buf, 6, 59, 116, 10);
+      walls[6] = buf;
+    }
+
+    // 7: Geheimwand (Wartungspaneel mit verräterischem Rahmen & grüner Diode)
+    {
+      const c = makeCanvas(TEX_SIZE, TEX_SIZE);
+      const ctx = makeCtx(c);
+      const rnd = seededRand(707);
+      ctx.fillStyle = "#3e3c45";
+      ctx.fillRect(0, 0, 128, 128);
+      paintNoise(ctx, 128, 128, 66, 64, 74, 24, rnd, 800);
+
+      ctx.fillStyle = "#1b1921";
+      ctx.fillRect(6, 6, 116, 116);
+      ctx.fillStyle = "#4f4c59";
+      ctx.fillRect(10, 10, 108, 108);
+      ctx.fillStyle = "#3b3844";
+      ctx.fillRect(14, 14, 100, 100);
+      ctx.fillStyle = "#615e6e";
+      ctx.fillRect(14, 14, 100, 4);
+      ctx.fillRect(14, 14, 4, 100);
+      // Kleine Lüftungsschlitze & Schrauben
+      ctx.fillStyle = "#1f1d26";
+      [[20, 20], [104, 20], [20, 104], [104, 104]].forEach(([x, y]) => {
+        ctx.fillRect(x, y, 6, 6);
+        ctx.fillStyle = "#8a869c";
+        ctx.fillRect(x + 1, y + 1, 2, 2);
+        ctx.fillStyle = "#1f1d26";
+      });
+      for (let y = 54; y < 78; y += 6) {
+        ctx.fillRect(34, y, 60, 3);
       }
-      // Pink-Magenta Neon-Röhre in der Mitte
-      ctx.fillStyle = "#180818";
-      ctx.fillRect(0, 26, 64, 12);
-      ctx.fillStyle = "#ff1e8e";
-      ctx.fillRect(2, 29, 60, 6);
-      ctx.fillStyle = "#ffb8de";
-      ctx.fillRect(4, 30, 56, 2);
-      walls[6] = toPixelBuffer(c);
+      // Dezentes grünes Lämpchen oben
+      ctx.fillStyle = "rgba(40, 255, 100, 0.35)";
+      ctx.fillRect(54, 22, 20, 12);
+      ctx.fillStyle = "#33ee66";
+      ctx.fillRect(58, 25, 12, 6);
+      ctx.fillStyle = "#ccffdd";
+      ctx.fillRect(60, 26, 4, 2);
+
+      const buf = toPixelBuffer(c);
+      markEmissive(buf, 58, 25, 12, 6);
+      walls[7] = buf;
     }
 
-    // 7: Geheimwand (Wartungspaneel — sieht fast normal aus, verräterische Schrauben)
+    // Tür normal (detaillierte Stahlschiebetür mit Warnstreifen & Hydraulikschienen)
     {
       const c = makeCanvas(TEX_SIZE, TEX_SIZE);
       const ctx = makeCtx(c);
-      ctx.fillStyle = "#4a484e";
-      ctx.fillRect(0, 0, 64, 64);
-      ctx.strokeStyle = "#242228";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(4, 4, 56, 56);
-      ctx.fillStyle = "#3a383f";
-      ctx.fillRect(8, 8, 48, 48);
-      ctx.fillStyle = "#595660";
-      ctx.fillRect(10, 10, 44, 44);
-      ctx.fillStyle = "#221f26";
-      [[12, 12], [48, 12], [12, 48], [48, 48]].forEach(([x, y]) => ctx.fillRect(x, y, 4, 4));
-      // Dezentes grünes Blinklicht oben
-      ctx.fillStyle = "#22aa44";
-      ctx.fillRect(28, 12, 8, 4);
-      walls[7] = toPixelBuffer(c);
-    }
-
-    // Tür normal (slide door — Stahl + gelb/orange Warnbalken)
-    {
-      const c = makeCanvas(TEX_SIZE, TEX_SIZE);
-      const ctx = makeCtx(c);
-      ctx.fillStyle = "#3f444d";
-      ctx.fillRect(0, 0, 64, 64);
-      // Türrahmen oben & unten
-      ctx.fillStyle = "#1d2026";
-      ctx.fillRect(0, 0, 64, 6);
-      ctx.fillRect(0, 58, 64, 6);
-      // Paneele
-      ctx.fillStyle = "#525966";
-      ctx.fillRect(4, 8, 26, 18);
-      ctx.fillRect(34, 8, 26, 18);
-      ctx.fillRect(4, 38, 26, 18);
-      ctx.fillRect(34, 38, 26, 18);
-      // Mittelnaht
-      ctx.fillStyle = "#14161a";
-      ctx.fillRect(30, 6, 4, 52);
-      // Warnstreifen in der Mitte
-      ctx.fillStyle = "#e68a00";
-      ctx.fillRect(2, 28, 60, 8);
+      ctx.fillStyle = "#363c47";
+      ctx.fillRect(0, 0, 128, 128);
+      // Robuster Rahmen oben & unten
+      ctx.fillStyle = "#171a21";
+      ctx.fillRect(0, 0, 128, 14);
+      ctx.fillRect(0, 114, 128, 14);
+      ctx.fillStyle = "#586070";
+      ctx.fillRect(4, 14, 120, 3);
+      ctx.fillRect(4, 111, 120, 3);
+      // Linke & rechte Türflügel mit 3D-Prägung
+      [[8, 18, 52, 34], [68, 18, 52, 34], [8, 76, 52, 34], [68, 76, 52, 34]].forEach(([x, y, w, h]) => {
+        ctx.fillStyle = "#4f5766";
+        ctx.fillRect(x, y, w, h);
+        ctx.fillStyle = "#6d7688";
+        ctx.fillRect(x + 2, y + 2, w - 4, 3);
+        ctx.fillStyle = "#272c36";
+        ctx.fillRect(x + 2, y + h - 5, w - 4, 3);
+      });
+      // Mittelspalt
+      ctx.fillStyle = "#0f1116";
+      ctx.fillRect(61, 14, 6, 100);
+      // Warnbalken in der Mitte
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(4, 54, 120, 20);
+      ctx.clip();
+      ctx.fillStyle = "#eb9500";
+      ctx.fillRect(0, 54, 128, 20);
       ctx.fillStyle = "#141414";
-      for (let x = 4; x < 60; x += 10) {
-        ctx.fillRect(x, 28, 4, 8);
+      for (let x = 4; x < 128; x += 18) {
+        ctx.fillRect(x, 54, 8, 20);
       }
-      walls.door_normal = toPixelBuffer(c);
+      ctx.restore();
+
+      const buf = toPixelBuffer(c);
+      markEmissive(buf, 8, 56, 112, 16);
+      walls.door_normal = buf;
     }
 
-    // Tür blau (Blue Keycard Door)
+    // Tür blau (Blue Keycard Access Door — leuchtendes Cyan-Schloss & Kartenleser)
     {
       const c = makeCanvas(TEX_SIZE, TEX_SIZE);
       const ctx = makeCtx(c);
-      ctx.fillStyle = "#1f3554";
-      ctx.fillRect(0, 0, 64, 64);
-      ctx.fillStyle = "#0e1a2c";
-      ctx.fillRect(0, 0, 64, 6);
-      ctx.fillRect(0, 58, 64, 6);
-      ctx.fillRect(30, 6, 4, 52);
-      ctx.fillStyle = "#2c4f80";
-      ctx.fillRect(4, 8, 24, 48);
-      ctx.fillRect(36, 8, 24, 48);
-      // Leuchtendes blaues Band
-      ctx.fillStyle = "#00a8ff";
-      ctx.fillRect(2, 22, 60, 14);
-      ctx.fillStyle = "#c7f0ff";
-      ctx.fillRect(4, 24, 56, 3);
-      // Schloss-Symbol
-      ctx.fillStyle = "#091524";
-      ctx.fillRect(25, 25, 14, 10);
-      ctx.fillStyle = "#4cd4ff";
-      ctx.fillRect(27, 27, 10, 6);
-      walls.door_blue = toPixelBuffer(c);
+      ctx.fillStyle = "#182f4c";
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.fillStyle = "#0a1524";
+      ctx.fillRect(0, 0, 128, 12);
+      ctx.fillRect(0, 116, 128, 12);
+      ctx.fillRect(61, 12, 6, 104);
+      // Paneele
+      ctx.fillStyle = "#254978";
+      ctx.fillRect(8, 18, 48, 92);
+      ctx.fillRect(72, 18, 48, 92);
+      ctx.fillStyle = "#3a6ba8";
+      ctx.fillRect(10, 20, 44, 4);
+      ctx.fillRect(74, 20, 44, 4);
+      // Leuchtendes Cyan-Band mit Glow
+      drawNeonTube(ctx, 4, 44, 120, 24, "#d4f6ff", "#00a8ff", "rgba(0, 168, 255, 0.38)");
+      // Schloss-Symbol in der Mitte
+      ctx.fillStyle = "#071829";
+      ctx.fillRect(46, 46, 36, 20);
+      ctx.strokeStyle = "#99eeff";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(46, 46, 36, 20);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(58, 51, 12, 10);
+      // Kartenleser-Symbol links
+      ctx.fillStyle = "#0b1f33";
+      ctx.fillRect(16, 80, 32, 22);
+      ctx.fillStyle = "#00e5ff";
+      ctx.fillRect(20, 84, 24, 6);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(22, 94, 12, 4);
+
+      const buf = toPixelBuffer(c);
+      markEmissive(buf, 4, 44, 120, 24);
+      markEmissive(buf, 20, 84, 24, 6);
+      walls.door_blue = buf;
     }
 
-    // Geheimtür (ähnlich wie Wand 7)
     walls.door_secret = walls[7];
-
     return walls;
   }
 
-  // ==================== BODEN & DECKE (64x64) ====================
+  // ==================== BODEN & DECKE (128x128) ====================
   function buildFloorCeilTextures() {
     const floors = {};
 
-    // Boden 0: Industrie-Fliesen
+    // Boden 0: Detaillierte Industrie-Fliesen mit Fugen, Highlights & Gebrauchsspuren
     {
       const c = makeCanvas(TEX_SIZE, TEX_SIZE);
       const ctx = makeCtx(c);
       const rnd = seededRand(901);
-      ctx.fillStyle = "#3a383d";
-      ctx.fillRect(0, 0, 64, 64);
-      for (let y = 0; y < 64; y += 32) {
-        for (let x = 0; x < 64; x += 32) {
-          const v = 54 + Math.floor(rnd() * 16);
-          ctx.fillStyle = `rgb(${v},${v - 2},${v + 2})`;
-          ctx.fillRect(x + 1, y + 1, 30, 30);
+      ctx.fillStyle = "#232228";
+      ctx.fillRect(0, 0, 128, 128);
+
+      for (let y = 0; y < 128; y += 64) {
+        for (let x = 0; x < 128; x += 64) {
+          const v = 54 + Math.floor(rnd() * 14);
+          ctx.fillStyle = `rgb(${v},${v - 2},${v + 4})`;
+          ctx.fillRect(x + 2, y + 2, 60, 60);
+          // Fliesen-Kanten-Highlight oben/links
+          ctx.fillStyle = `rgb(${v + 18},${v + 16},${v + 22})`;
+          ctx.fillRect(x + 2, y + 2, 60, 2);
+          ctx.fillRect(x + 2, y + 2, 2, 60);
+          // Innere Rahmenlinie
+          ctx.strokeStyle = `rgb(${v - 14},${v - 15},${v - 10})`;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x + 6, y + 6, 52, 52);
         }
       }
-      ctx.fillStyle = "#1f1e22";
-      ctx.fillRect(0, 0, 64, 2);
-      ctx.fillRect(0, 32, 64, 2);
-      ctx.fillRect(0, 0, 2, 64);
-      ctx.fillRect(32, 0, 2, 64);
-      for (let i = 0; i < 200; i++) {
-        const v = 35 + Math.floor(rnd() * 30);
-        ctx.fillStyle = `rgb(${v},${v},${v})`;
-        ctx.fillRect(Math.floor(rnd() * 64), Math.floor(rnd() * 64), 2, 2);
-      }
+      paintNoise(ctx, 128, 128, 52, 50, 56, 22, rnd, 900);
+      // Abflussrohr-Raster dezent in der Mitte einer Fliese
+      ctx.fillStyle = "#1a191f";
+      ctx.fillRect(84, 84, 24, 24);
+      ctx.fillStyle = "#44424d";
+      for (let gx = 86; gx < 106; gx += 5) ctx.fillRect(gx, 86, 2, 20);
       floors[0] = toPixelBuffer(c);
     }
 
-    // Boden 1: Asphalt / Straße (Startbereich)
+    // Boden 1: Neo-Asphalt mit Straßenmarkierung, Rissen & Gullideckel
     {
       const c = makeCanvas(TEX_SIZE, TEX_SIZE);
       const ctx = makeCtx(c);
       const rnd = seededRand(902);
-      ctx.fillStyle = "#2e2d33";
-      ctx.fillRect(0, 0, 64, 64);
-      for (let i = 0; i < 500; i++) {
-        const v = 32 + Math.floor(rnd() * 28);
-        ctx.fillStyle = `rgb(${v},${v},${v + 3})`;
-        ctx.fillRect(Math.floor(rnd() * 64), Math.floor(rnd() * 64), 2, 2);
+      ctx.fillStyle = "#26252c";
+      ctx.fillRect(0, 0, 128, 128);
+      paintNoise(ctx, 128, 128, 42, 41, 48, 28, rnd, 2200);
+      // Feine Asphaltrisse
+      ctx.strokeStyle = "#141318";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(10, 40); ctx.lineTo(34, 52); ctx.lineTo(48, 46); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(88, 96); ctx.lineTo(104, 82); ctx.lineTo(122, 88); ctx.stroke();
+      // Gelbe Straßenmarkierung mit Abrieb
+      ctx.fillStyle = "#7d6b22";
+      ctx.fillRect(56, 12, 16, 40);
+      ctx.fillRect(56, 76, 16, 40);
+      for (let i = 0; i < 45; i++) {
+        ctx.fillStyle = "#26252c";
+        ctx.fillRect(56 + Math.floor(rnd() * 16), Math.floor(rnd() * 128), 3, 3);
       }
-      // Markierung
-      ctx.fillStyle = "#5a5022";
-      ctx.fillRect(28, 8, 6, 18);
-      ctx.fillRect(28, 38, 6, 18);
       floors[1] = toPixelBuffer(c);
     }
 
-    // Boden 2: Tech-Metallboden (grün/dunkel)
+    // Boden 2: Geriffelter Tech-Metallboden
     {
       const c = makeCanvas(TEX_SIZE, TEX_SIZE);
       const ctx = makeCtx(c);
-      ctx.fillStyle = "#242d29";
-      ctx.fillRect(0, 0, 64, 64);
-      for (let y = 0; y < 64; y += 16) {
-        ctx.fillStyle = "#121815";
-        ctx.fillRect(0, y, 64, 3);
-        ctx.fillStyle = "#33453d";
-        ctx.fillRect(0, y + 3, 64, 2);
+      ctx.fillStyle = "#1c2622";
+      ctx.fillRect(0, 0, 128, 128);
+      for (let y = 0; y < 128; y += 16) {
+        ctx.fillStyle = "#0f1512";
+        ctx.fillRect(0, y, 128, 3);
+        ctx.fillStyle = "#364d43";
+        ctx.fillRect(0, y + 3, 128, 2);
+        // Riffel-Streifen
+        for (let x = 0; x < 128; x += 12) {
+          ctx.fillStyle = "#273831";
+          ctx.fillRect(x, y + 6, 6, 7);
+        }
       }
-      ctx.fillStyle = "#1d2622";
-      ctx.fillRect(0, 0, 3, 64);
-      ctx.fillRect(61, 0, 3, 64);
       ctx.fillStyle = "#2ea65a";
-      ctx.fillRect(8, 14, 6, 2);
-      ctx.fillRect(50, 46, 6, 2);
+      ctx.fillRect(6, 14, 12, 3);
+      ctx.fillRect(110, 110, 12, 3);
       floors[2] = toPixelBuffer(c);
     }
 
-    // Decke 0: Betondecke mit Neon-Lampe
+    // Decke 0: Industrie-Betondecke mit detaillierter Neon-Deckenleuchte
     {
       const c = makeCanvas(TEX_SIZE, TEX_SIZE);
       const ctx = makeCtx(c);
       const rnd = seededRand(911);
-      ctx.fillStyle = "#26252b";
-      ctx.fillRect(0, 0, 64, 64);
-      for (let i = 0; i < 250; i++) {
-        const v = 28 + Math.floor(rnd() * 20);
-        ctx.fillStyle = `rgb(${v},${v},${v + 3})`;
-        ctx.fillRect(Math.floor(rnd() * 64), Math.floor(rnd() * 64), 2, 2);
-      }
-      ctx.fillStyle = "#151419";
-      ctx.fillRect(0, 0, 64, 4);
-      ctx.fillRect(0, 60, 64, 4);
-      ctx.fillRect(0, 0, 4, 64);
-      ctx.fillRect(60, 0, 4, 64);
-      // Deckenleuchte in der Mitte
-      ctx.fillStyle = "#181a22";
-      ctx.fillRect(14, 24, 36, 16);
-      ctx.fillStyle = "#b8f4ff";
-      ctx.fillRect(18, 28, 28, 8);
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(22, 30, 20, 4);
-      floors.ceil0 = toPixelBuffer(c);
+      ctx.fillStyle = "#222129";
+      ctx.fillRect(0, 0, 128, 128);
+      paintNoise(ctx, 128, 128, 38, 36, 44, 20, rnd, 1000);
+      ctx.fillStyle = "#121117";
+      ctx.fillRect(0, 0, 128, 8);
+      ctx.fillRect(0, 120, 128, 8);
+      ctx.fillRect(0, 0, 8, 128);
+      ctx.fillRect(120, 0, 8, 128);
+      // Lampenfassung
+      ctx.fillStyle = "#181b24";
+      ctx.fillRect(22, 44, 84, 40);
+      ctx.fillStyle = "#383f52";
+      ctx.fillRect(26, 48, 76, 32);
+      // Neon-Leuchtröhren-Paar mit Glow
+      drawNeonTube(ctx, 30, 52, 68, 10, "#ffffff", "#7ceeff", "rgba(120, 238, 255, 0.25)");
+      drawNeonTube(ctx, 30, 68, 68, 10, "#ffffff", "#7ceeff", "rgba(120, 238, 255, 0.25)");
+      const buf = toPixelBuffer(c);
+      markEmissive(buf, 30, 50, 68, 30);
+      floors.ceil0 = buf;
     }
 
-    // Decke 1: Tech-Decke (dunkelgrün)
+    // Decke 1: Tech-Decke mit grünlichem Lichtschacht
     {
       const c = makeCanvas(TEX_SIZE, TEX_SIZE);
       const ctx = makeCtx(c);
-      ctx.fillStyle = "#17201c";
-      ctx.fillRect(0, 0, 64, 64);
-      ctx.fillStyle = "#0c120f";
-      ctx.fillRect(0, 0, 64, 6);
-      ctx.fillRect(0, 58, 64, 6);
-      ctx.fillRect(0, 0, 6, 64);
-      ctx.fillRect(58, 0, 6, 64);
-      ctx.fillStyle = "#293a33";
-      ctx.fillRect(10, 28, 44, 8);
-      ctx.fillStyle = "#44ff88";
-      ctx.fillRect(16, 30, 32, 4);
-      floors.ceil1 = toPixelBuffer(c);
+      ctx.fillStyle = "#131c18";
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.fillStyle = "#090e0c";
+      ctx.fillRect(0, 0, 128, 12);
+      ctx.fillRect(0, 116, 128, 12);
+      ctx.fillRect(0, 0, 12, 128);
+      ctx.fillRect(116, 0, 12, 128);
+      ctx.fillStyle = "#22332c";
+      ctx.fillRect(18, 50, 92, 28);
+      drawNeonTube(ctx, 24, 55, 80, 18, "#ccffdd", "#2eff77", "rgba(46, 255, 119, 0.28)");
+      const buf = toPixelBuffer(c);
+      markEmissive(buf, 24, 55, 80, 18);
+      floors.ceil1 = buf;
     }
 
     return floors;
   }
 
-  // ==================== SPRITES (64x64) ====================
+  // ==================== SPRITES (96x96, schärfer & detaillierter!) ====================
   function buildSpriteCanvas(drawFn) {
     const c = makeCanvas(SPRITE_SIZE, SPRITE_SIZE);
     const ctx = makeCtx(c);
@@ -460,85 +674,119 @@ window.DukeTextures = (function () {
   function buildSprites() {
     const sp = {};
 
-    // --- ASSAULT TROOPER (Alien-Soldat in roter Kampfrüstung, Duke3D-Klassiker) ---
+    // --- ASSAULT TROOPER (detailierte rote Alien-Rüstung mit Metallschattierung & Blastergun) ---
     function drawTrooper(ctx, pose) {
-      // pose: 'walk0', 'walk1', 'attack', 'pain', 'dead'
       if (pose === "dead") {
-        ctx.fillStyle = "#5a0f14";
-        ctx.fillRect(10, 48, 44, 12);
-        ctx.fillStyle = "#b81d28";
-        ctx.fillRect(16, 46, 16, 10);
-        ctx.fillRect(34, 48, 14, 8);
-        ctx.fillStyle = "#4ad65e";
-        ctx.fillRect(26, 46, 12, 8);
-        ctx.fillStyle = "#1b171c";
-        ctx.fillRect(32, 50, 22, 6);
+        ctx.fillStyle = "#4d0d12";
+        ctx.fillRect(14, 74, 68, 18);
+        ctx.fillStyle = "#b31a26";
+        ctx.fillRect(22, 70, 26, 16);
+        ctx.fillRect(54, 72, 22, 14);
+        ctx.fillStyle = "#4cd65c";
+        ctx.fillRect(40, 70, 20, 14);
+        ctx.fillStyle = "#ff3333";
+        ctx.fillRect(45, 73, 4, 3);
+        ctx.fillRect(52, 73, 4, 3);
+        ctx.fillStyle = "#1a1c24";
+        ctx.fillRect(54, 76, 28, 8);
         return;
       }
-      const legOff = pose === "walk0" ? -2 : pose === "walk1" ? 2 : 0;
+      const legOff = pose === "walk0" ? -3 : pose === "walk1" ? 3 : 0;
       const isPain = pose === "pain";
       const isAttack = pose === "attack";
-      const armorMain = isPain ? "#ffffff" : "#c9222e";
-      const armorDark = isPain ? "#ffb8b8" : "#7e131c";
-      const alienSkin = isPain ? "#ffffff" : "#56d962";
+      const armorMain = isPain ? "#ffffff" : "#cc222e";
+      const armorHi = isPain ? "#ffffff" : "#f5525e";
+      const armorDark = isPain ? "#ffcccc" : "#731019";
+      const alienSkin = isPain ? "#ffffff" : "#52db62";
+      const alienDark = isPain ? "#d8ffd8" : "#2f8c3b";
 
-      // Beine
-      ctx.fillStyle = "#1e1c24";
-      ctx.fillRect(22, 44 + legOff, 8, 16);
-      ctx.fillRect(34, 44 - legOff, 8, 16);
+      // Beine & Stiefel
+      ctx.fillStyle = "#1c1e26";
+      ctx.fillRect(32, 66 + legOff, 14, 24);
+      ctx.fillRect(50, 66 - legOff, 14, 24);
       ctx.fillStyle = armorDark;
-      ctx.fillRect(20, 38 + legOff, 10, 8);
-      ctx.fillRect(34, 38 - legOff, 10, 8);
-      ctx.fillStyle = "#111";
-      ctx.fillRect(20, 58, 11, 4);
-      ctx.fillRect(33, 58, 11, 4);
+      ctx.fillRect(29, 58 + legOff, 18, 12);
+      ctx.fillRect(49, 58 - legOff, 18, 12);
+      ctx.fillStyle = "#383d4d";
+      ctx.fillRect(31, 60 + legOff, 14, 3);
+      ctx.fillRect(51, 60 - legOff, 14, 3);
+      ctx.fillStyle = "#0f1014";
+      ctx.fillRect(29, 87, 18, 5);
+      ctx.fillRect(49, 87, 18, 5);
 
-      // Torso / Rüstung
+      // Torso & Brustpanzer
       ctx.fillStyle = armorMain;
-      ctx.fillRect(18, 20, 28, 22);
+      ctx.fillRect(26, 30, 44, 32);
+      ctx.fillStyle = armorHi;
+      ctx.fillRect(29, 32, 10, 26);
       ctx.fillStyle = armorDark;
-      ctx.fillRect(18, 20, 6, 22);
-      ctx.fillRect(40, 20, 6, 22);
-      // Brustpanzer & Details
-      ctx.fillStyle = "#2a0b10";
-      ctx.fillRect(24, 26, 16, 12);
-      ctx.fillStyle = "#ffae00";
-      ctx.fillRect(28, 28, 8, 4);
+      ctx.fillRect(26, 30, 8, 32);
+      ctx.fillRect(62, 30, 8, 32);
+      ctx.fillRect(26, 56, 44, 6);
 
-      // Schultern
+      // Brustkern & Kontrollleuchten
+      ctx.fillStyle = "#1f090d";
+      ctx.fillRect(36, 38, 24, 18);
+      ctx.fillStyle = "#ffaa00";
+      ctx.fillRect(40, 41, 16, 6);
+      ctx.fillStyle = "#fff3b0";
+      ctx.fillRect(42, 42, 6, 2);
+      ctx.fillStyle = "#444858";
+      ctx.fillRect(40, 50, 16, 3);
+
+      // Schulterpanzer
       ctx.fillStyle = armorMain;
-      ctx.fillRect(13, 18, 8, 10);
-      ctx.fillRect(43, 18, 8, 10);
+      ctx.fillRect(17, 27, 12, 16);
+      ctx.fillRect(67, 27, 12, 16);
+      ctx.fillStyle = armorHi;
+      ctx.fillRect(18, 28, 10, 4);
+      ctx.fillRect(68, 28, 10, 4);
 
-      // Alien-Kopf
+      // Alien-Kopf mit Kieferschattierung & Helm
       ctx.fillStyle = alienSkin;
-      ctx.fillRect(22, 6, 20, 14);
-      ctx.fillRect(19, 10, 4, 8);
-      ctx.fillRect(41, 10, 4, 8);
-      // Helm-Kappe
+      ctx.fillRect(33, 9, 30, 21);
+      ctx.fillRect(28, 15, 6, 12);
+      ctx.fillRect(62, 15, 6, 12);
+      ctx.fillStyle = alienDark;
+      ctx.fillRect(34, 24, 28, 6);
+      // Helm
       ctx.fillStyle = armorDark;
-      ctx.fillRect(21, 4, 22, 5);
+      ctx.fillRect(31, 5, 34, 7);
+      ctx.fillStyle = armorHi;
+      ctx.fillRect(33, 5, 30, 3);
       // Glühende Augen
-      ctx.fillStyle = isAttack ? "#ffee55" : "#ff2020";
-      ctx.fillRect(25, 11, 5, 4);
-      ctx.fillRect(34, 11, 5, 4);
-      ctx.fillStyle = "#fff";
-      ctx.fillRect(26, 11, 2, 2);
-      ctx.fillRect(35, 11, 2, 2);
+      ctx.fillStyle = "#260305";
+      ctx.fillRect(35, 15, 11, 7);
+      ctx.fillRect(50, 15, 11, 7);
+      ctx.fillStyle = isAttack ? "#ffee44" : "#ff2424";
+      ctx.fillRect(37, 16, 7, 5);
+      ctx.fillRect(52, 16, 7, 5);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(38, 17, 2, 2);
+      ctx.fillRect(53, 17, 2, 2);
 
       // Blastergun
       if (isAttack) {
-        ctx.fillStyle = "#2b2d36";
-        ctx.fillRect(22, 29, 20, 10);
-        ctx.fillStyle = "#ff4422";
-        ctx.fillRect(26, 27, 12, 14);
-        ctx.fillStyle = "#ffff88";
-        ctx.fillRect(29, 30, 6, 8);
+        ctx.fillStyle = "#222530";
+        ctx.fillRect(32, 43, 32, 16);
+        ctx.fillStyle = "#525a70";
+        ctx.fillRect(34, 44, 28, 4);
+        // Mündungsblitz
+        ctx.fillStyle = "#ff4400";
+        ctx.fillRect(30, 37, 36, 28);
+        ctx.fillStyle = "#ffbb22";
+        ctx.fillRect(35, 41, 26, 20);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(41, 45, 14, 12);
       } else {
-        ctx.fillStyle = "#282b34";
-        ctx.fillRect(36, 32, 18, 7);
+        ctx.fillStyle = "#222530";
+        ctx.fillRect(56, 48, 28, 11);
+        ctx.fillStyle = "#4f586e";
+        ctx.fillRect(58, 49, 22, 3);
         ctx.fillStyle = "#00e5ff";
-        ctx.fillRect(49, 33, 4, 4);
+        ctx.fillRect(77, 50, 6, 7);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(78, 51, 2, 2);
       }
     }
 
@@ -550,79 +798,101 @@ window.DukeTextures = (function () {
       dead: buildSpriteCanvas((ctx) => drawTrooper(ctx, "dead"))
     };
 
-    // --- PIG COP (Duke3D-Ikone: Schweine-Polizist in blauer Uniform) ---
+    // --- PIG COP (Duke3D-Klassiker: schattierte Polizeiuniform, Mütze, Schnauze & Shotgun) ---
     function drawPigCop(ctx, pose) {
       if (pose === "dead") {
-        ctx.fillStyle = "#183766";
-        ctx.fillRect(8, 48, 48, 12);
-        ctx.fillStyle = "#d98894";
-        ctx.fillRect(22, 46, 20, 10);
-        ctx.fillStyle = "#111";
-        ctx.fillRect(34, 50, 18, 6);
+        ctx.fillStyle = "#143059";
+        ctx.fillRect(12, 74, 72, 18);
+        ctx.fillStyle = "#d4808d";
+        ctx.fillRect(34, 70, 30, 16);
+        ctx.fillStyle = "#11131a";
+        ctx.fillRect(52, 76, 28, 8);
         return;
       }
-      const legOff = pose === "walk0" ? -2 : pose === "walk1" ? 2 : 0;
+      const legOff = pose === "walk0" ? -3 : pose === "walk1" ? 3 : 0;
       const isPain = pose === "pain";
       const isAttack = pose === "attack";
-      const uniMain = isPain ? "#ffffff" : "#21569e";
-      const uniDark = isPain ? "#b8d4ff" : "#12335e";
-      const skin = isPain ? "#ffffff" : "#e08e9a";
+      const uniMain = isPain ? "#ffffff" : "#1e5299";
+      const uniHi = isPain ? "#ffffff" : "#3e7cd6";
+      const uniDark = isPain ? "#cce5ff" : "#0e2a52";
+      const skin = isPain ? "#ffffff" : "#e38e9a";
+      const skinDark = isPain ? "#ffd6dc" : "#ad5a67";
 
       // Beine
       ctx.fillStyle = uniDark;
-      ctx.fillRect(19, 44 + legOff, 10, 16);
-      ctx.fillRect(35, 44 - legOff, 10, 16);
-      ctx.fillStyle = "#0d0d12";
-      ctx.fillRect(18, 58, 12, 4);
-      ctx.fillRect(34, 58, 12, 4);
-
-      // Bulliger Körper
+      ctx.fillRect(26, 66 + legOff, 17, 24);
+      ctx.fillRect(53, 66 - legOff, 17, 24);
       ctx.fillStyle = uniMain;
-      ctx.fillRect(14, 20, 36, 24);
-      ctx.fillStyle = "#10243d";
-      ctx.fillRect(16, 34, 32, 6);
-      ctx.fillStyle = "#f0c040";
-      ctx.fillRect(29, 35, 6, 4); // Gürtelschnalle
-      // Polizeisterne
-      ctx.fillStyle = "#ffd700";
-      ctx.fillRect(19, 25, 5, 5);
+      ctx.fillRect(28, 68 + legOff, 10, 18);
+      ctx.fillRect(55, 68 - legOff, 10, 18);
+      ctx.fillStyle = "#0c0d12";
+      ctx.fillRect(25, 87, 19, 5);
+      ctx.fillRect(52, 87, 19, 5);
 
-      // Schweinekopf
-      ctx.fillStyle = skin;
-      ctx.fillRect(18, 4, 28, 17);
-      // Ohren
-      ctx.fillStyle = "#c86b78";
-      ctx.fillRect(15, 2, 6, 7);
-      ctx.fillRect(43, 2, 6, 7);
-      // Polizeimütze
+      // Massiger Polizeitorso
+      ctx.fillStyle = uniMain;
+      ctx.fillRect(20, 30, 56, 36);
+      ctx.fillStyle = uniHi;
+      ctx.fillRect(23, 32, 14, 28);
       ctx.fillStyle = uniDark;
-      ctx.fillRect(17, 3, 30, 6);
+      ctx.fillRect(20, 30, 8, 36);
+      ctx.fillRect(68, 30, 8, 36);
+      // Koppel & goldene Polizeischnalle
+      ctx.fillStyle = "#0e1c30";
+      ctx.fillRect(22, 52, 52, 10);
+      ctx.fillStyle = "#ffd147";
+      ctx.fillRect(42, 53, 12, 8);
+      // Polizeistern & Schulterklappen
       ctx.fillStyle = "#ffd700";
-      ctx.fillRect(28, 4, 8, 3);
+      ctx.fillRect(28, 37, 9, 9);
+      ctx.fillRect(21, 29, 12, 4);
+      ctx.fillRect(63, 29, 12, 4);
+
+      // Schweinekopf mit Ohren, Rüssel, Hauern & Polizeimütze
+      ctx.fillStyle = skin;
+      ctx.fillRect(27, 6, 42, 24);
+      ctx.fillStyle = skinDark;
+      ctx.fillRect(23, 3, 9, 11);
+      ctx.fillRect(64, 3, 9, 11);
+      // Mütze
+      ctx.fillStyle = uniDark;
+      ctx.fillRect(25, 4, 46, 9);
+      ctx.fillStyle = uniMain;
+      ctx.fillRect(27, 5, 42, 4);
+      ctx.fillStyle = "#ffd700";
+      ctx.fillRect(42, 6, 12, 5);
       // Rüssel
-      ctx.fillStyle = "#f0a2ae";
-      ctx.fillRect(23, 11, 18, 8);
-      ctx.fillStyle = "#521b22";
-      ctx.fillRect(26, 13, 3, 4);
-      ctx.fillRect(35, 13, 3, 4);
-      // Augen / Visier
+      ctx.fillStyle = "#f7abb6";
+      ctx.fillRect(35, 15, 26, 13);
+      ctx.fillStyle = "#541b24";
+      ctx.fillRect(40, 18, 5, 6);
+      ctx.fillRect(51, 18, 5, 6);
+      // Weiße Hauer unten
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(33, 23, 4, 5);
+      ctx.fillRect(59, 23, 4, 5);
+      // Böse rot glühende Augen
       ctx.fillStyle = "#111";
-      ctx.fillRect(20, 8, 7, 3);
-      ctx.fillRect(37, 8, 7, 3);
+      ctx.fillRect(29, 12, 10, 4);
+      ctx.fillRect(57, 12, 10, 4);
       ctx.fillStyle = "#ff2a2a";
-      ctx.fillRect(22, 8, 3, 2);
-      ctx.fillRect(39, 8, 3, 2);
+      ctx.fillRect(32, 12, 4, 3);
+      ctx.fillRect(60, 12, 4, 3);
 
       // Shotgun vor der Brust
-      ctx.fillStyle = "#4a2a16";
-      ctx.fillRect(24, 28, 16, 8);
-      ctx.fillStyle = "#2b2d34";
-      ctx.fillRect(28, 22, 8, 14);
+      ctx.fillStyle = "#5c3419";
+      ctx.fillRect(36, 41, 24, 11);
+      ctx.fillStyle = "#252833";
+      ctx.fillRect(43, 33, 10, 21);
+      ctx.fillStyle = "#7c859c";
+      ctx.fillRect(45, 34, 3, 16);
       if (isAttack) {
-        ctx.fillStyle = "#ff8800";
-        ctx.fillRect(24, 14, 16, 10);
-        ctx.fillStyle = "#ffffaa";
-        ctx.fillRect(27, 16, 10, 6);
+        ctx.fillStyle = "#ff5500";
+        ctx.fillRect(32, 18, 32, 18);
+        ctx.fillStyle = "#ffee88";
+        ctx.fillRect(38, 21, 20, 12);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(42, 24, 12, 6);
       }
     }
 
@@ -634,70 +904,80 @@ window.DukeTextures = (function () {
       dead: buildSpriteCanvas((ctx) => drawPigCop(ctx, "dead"))
     };
 
-    // --- OCTABRAIN / ALIEN BOSS ---
+    // --- OCTABRAIN BOSS (organischer Alien-Schädel mit Adern, Glutauge & Tentakeln) ---
     function drawBoss(ctx, pose) {
       if (pose === "dead") {
-        ctx.fillStyle = "#6e1428";
-        ctx.fillRect(10, 46, 44, 14);
-        ctx.fillStyle = "#c92a54";
-        ctx.fillRect(16, 44, 32, 12);
-        ctx.fillStyle = "#290812";
-        ctx.fillRect(24, 48, 16, 8);
+        ctx.fillStyle = "#591022";
+        ctx.fillRect(12, 72, 72, 20);
+        ctx.fillStyle = "#b82248";
+        ctx.fillRect(22, 68, 52, 18);
+        ctx.fillStyle = "#24060e";
+        ctx.fillRect(36, 72, 24, 10);
         return;
       }
-      const floatOff = pose === "float0" ? -3 : pose === "float1" ? 3 : 0;
+      const floatOff = pose === "float0" ? -4 : pose === "float1" ? 4 : 0;
       const isPain = pose === "pain";
       const isAttack = pose === "attack";
-      const brain = isPain ? "#ffffff" : "#d62e5c";
-      const brainDark = isPain ? "#ffaaaa" : "#801432";
+      const brain = isPain ? "#ffffff" : "#d92a59";
+      const brainHi = isPain ? "#ffffff" : "#ff6b91";
+      const brainDark = isPain ? "#ffb8c8" : "#7a112f";
 
       ctx.save();
       ctx.translate(0, floatOff);
 
-      // Tentakel unten
+      // 4 geschwungene Tentakel
       ctx.fillStyle = brainDark;
       for (let i = 0; i < 4; i++) {
-        const tx = 14 + i * 10;
-        const len = 14 + ((i + (pose === "float1" ? 1 : 0)) % 2) * 4;
-        ctx.fillRect(tx, 42, 6, len);
+        const tx = 20 + i * 16;
+        const len = 22 + ((i + (pose === "float1" ? 1 : 0)) % 2) * 6;
+        ctx.fillRect(tx, 62, 9, len);
+        ctx.fillStyle = brain;
+        ctx.fillRect(tx + 2, 62, 4, len - 4);
+        ctx.fillStyle = brainDark;
       }
 
-      // Gehirn-Körper
+      // Schädel-Körper
       ctx.fillStyle = brain;
-      ctx.fillRect(12, 10, 40, 34);
-      ctx.fillRect(16, 4, 32, 40);
-      // Hirnwindungen
+      ctx.fillRect(16, 12, 64, 52);
+      ctx.fillRect(22, 4, 52, 64);
+      ctx.fillStyle = brainHi;
+      ctx.fillRect(25, 8, 16, 46);
+      // Hirnwindungen / Adern
       ctx.fillStyle = brainDark;
-      ctx.fillRect(18, 8, 28, 3);
-      ctx.fillRect(14, 16, 6, 14);
-      ctx.fillRect(44, 16, 6, 14);
-      ctx.fillRect(20, 6, 3, 10);
-      ctx.fillRect(30, 5, 3, 9);
-      ctx.fillRect(40, 6, 3, 10);
+      ctx.fillRect(24, 10, 48, 4);
+      ctx.fillRect(18, 22, 10, 26);
+      ctx.fillRect(68, 22, 10, 26);
+      [30, 45, 60].forEach(vx => ctx.fillRect(vx, 6, 4, 14));
+      ctx.fillRect(22, 56, 52, 6);
 
-      // Großes glühendes Auge
-      ctx.fillStyle = "#20050c";
-      ctx.fillRect(20, 18, 24, 16);
+      // Großes mehrstufiges Glutauge
+      ctx.fillStyle = "#1c030a";
+      ctx.fillRect(30, 24, 36, 26);
       ctx.fillStyle = isAttack ? "#ffffff" : "#ffaa00";
-      ctx.fillRect(23, 20, 18, 12);
-      ctx.fillStyle = isAttack ? "#ff2200" : "#ff3300";
-      ctx.fillRect(28, 22, 8, 8);
-      ctx.fillStyle = "#000";
-      ctx.fillRect(30, 24, 4, 4);
-      ctx.fillStyle = "#fff";
-      ctx.fillRect(31, 22, 2, 2);
+      ctx.fillRect(34, 27, 28, 20);
+      ctx.fillStyle = "#ff4400";
+      ctx.fillRect(39, 30, 18, 14);
+      ctx.fillStyle = "#120000";
+      ctx.fillRect(44, 33, 8, 8);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(45, 31, 4, 3);
 
-      // Kiefer / Zähne
-      ctx.fillStyle = "#fff6d6";
-      ctx.fillRect(22, 34, 4, 4);
-      ctx.fillRect(30, 34, 4, 4);
-      ctx.fillRect(38, 34, 4, 4);
+      // Gefletschte Zähne
+      ctx.fillStyle = "#fff7db";
+      [32, 44, 56].forEach(tx => {
+        ctx.fillRect(tx, 50, 6, 7);
+      });
 
       if (isAttack) {
-        ctx.fillStyle = "#00ffff";
-        ctx.fillRect(22, 46, 20, 8);
+        // Energie-Ladung vor dem Maul
+        ctx.fillStyle = "#00e5ff";
+        ctx.beginPath();
+        ctx.arc(48, 68, 16, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = "#ffffff";
-        ctx.fillRect(26, 48, 12, 4);
+        ctx.beginPath();
+        ctx.arc(48, 68, 9, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
     }
@@ -710,680 +990,788 @@ window.DukeTextures = (function () {
       dead: buildSpriteCanvas((ctx) => drawBoss(ctx, "dead"))
     };
 
-    // --- EXPLOSIVES FASS (Duke3D-Klassiker) ---
+    // --- EXPLOSIVES FASS (detailliert mit Metallrillen, Glanz & Warn-Dreieck) ---
     sp.barrel = buildSpriteCanvas((ctx) => {
-      ctx.fillStyle = "#1a1a1e";
-      ctx.fillRect(16, 14, 32, 46);
-      ctx.fillStyle = "#c92a2a";
-      ctx.fillRect(18, 12, 28, 46);
-      ctx.fillStyle = "#e03131";
-      ctx.fillRect(20, 16, 8, 38);
-      ctx.fillStyle = "#7a1515";
-      ctx.fillRect(38, 14, 6, 44);
-      // Metallreifen
-      ctx.fillStyle = "#2b2b30";
-      ctx.fillRect(16, 12, 32, 5);
-      ctx.fillRect(16, 27, 32, 4);
-      ctx.fillRect(16, 48, 32, 5);
-      ctx.fillStyle = "#868e96";
-      ctx.fillRect(18, 13, 28, 2);
-      // Gefahren-Warnband & Totenkopf/Blitz
+      ctx.fillStyle = "#141418";
+      ctx.fillRect(22, 16, 52, 74);
+      // Zylinder-Körper mit Lichtverlauf
+      ctx.fillStyle = "#991e1e";
+      ctx.fillRect(24, 14, 48, 74);
+      ctx.fillStyle = "#cf2626";
+      ctx.fillRect(27, 18, 18, 66);
+      ctx.fillStyle = "#f04c4c";
+      ctx.fillRect(29, 20, 8, 62);
+      ctx.fillStyle = "#611010";
+      ctx.fillRect(64, 16, 8, 70);
+      // Deckel
+      ctx.fillStyle = "#3d3d45";
+      ctx.fillRect(24, 12, 48, 7);
+      ctx.fillStyle = "#787885";
+      ctx.fillRect(27, 13, 42, 3);
+      // Stahlreifen
+      ctx.fillStyle = "#222228";
+      ctx.fillRect(22, 14, 52, 7);
+      ctx.fillRect(22, 44, 52, 6);
+      ctx.fillRect(22, 78, 52, 7);
+      ctx.fillStyle = "#8a8a96";
+      ctx.fillRect(25, 15, 46, 2);
+      ctx.fillRect(25, 79, 46, 2);
+      // Gelbes Warnschild & schwarzes Blitzsymbol
       ctx.fillStyle = "#ffd43b";
-      ctx.fillRect(18, 33, 28, 14);
-      ctx.fillStyle = "#111";
-      // Blitz-Symbol
-      ctx.fillRect(31, 34, 4, 5);
-      ctx.fillRect(27, 38, 8, 3);
-      ctx.fillRect(29, 40, 4, 6);
+      ctx.fillRect(25, 52, 46, 22);
+      ctx.strokeStyle = "#141414";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(25, 52, 46, 22);
+      ctx.fillStyle = "#141414";
+      ctx.fillRect(45, 54, 6, 8);
+      ctx.fillRect(39, 60, 14, 4);
+      ctx.fillRect(43, 63, 6, 10);
     });
 
-    // --- HOLZKISTE (zerstörbar) ---
+    // --- HOLZKISTE (mit Maserung, Rahmen & Eisennägeln) ---
     sp.crate = buildSpriteCanvas((ctx) => {
-      ctx.fillStyle = "#4e3118";
-      ctx.fillRect(10, 14, 44, 46);
-      ctx.fillStyle = "#8a5628";
-      ctx.fillRect(12, 16, 40, 42);
-      ctx.fillStyle = "#a86b35";
-      ctx.fillRect(14, 18, 36, 38);
-      // Verstrebungen
-      ctx.fillStyle = "#5e3919";
-      ctx.fillRect(10, 14, 44, 5);
-      ctx.fillRect(10, 55, 44, 5);
-      ctx.fillRect(10, 14, 5, 46);
-      ctx.fillRect(49, 14, 5, 46);
-      // Diagonaler Balken
-      for (let i = 0; i < 34; i++) {
-        ctx.fillRect(15 + i, 18 + i, 5, 5);
+      ctx.fillStyle = "#3d2411";
+      ctx.fillRect(14, 18, 68, 70);
+      ctx.fillStyle = "#855024";
+      ctx.fillRect(16, 20, 64, 66);
+      // Holzbretter horizontal
+      for (let y = 26; y < 82; y += 14) {
+        ctx.fillStyle = "#5c3517";
+        ctx.fillRect(18, y, 60, 2);
+        ctx.fillStyle = "#a66836";
+        ctx.fillRect(18, y + 2, 60, 2);
       }
+      // Diagonaler Verstrebungsbalken
+      ctx.fillStyle = "#5e3819";
+      for (let i = 0; i < 54; i++) {
+        ctx.fillRect(20 + i, 24 + i, 8, 8);
+      }
+      ctx.fillStyle = "#9e6232";
+      for (let i = 0; i < 50; i++) {
+        ctx.fillRect(22 + i, 26 + i, 4, 4);
+      }
+      // Äußerer Rahmen
+      ctx.fillStyle = "#4a2b12";
+      ctx.fillRect(14, 18, 68, 8);
+      ctx.fillRect(14, 80, 68, 8);
+      ctx.fillRect(14, 18, 8, 70);
+      ctx.fillRect(74, 18, 8, 70);
+      // Eisennägel an den Ecken
+      ctx.fillStyle = "#222";
+      [[18, 22], [74, 22], [18, 80], [74, 80]].forEach(([nx, ny]) => ctx.fillRect(nx, ny, 4, 4));
     });
 
     sp.crate_broken = buildSpriteCanvas((ctx) => {
-      ctx.fillStyle = "#5e3919";
-      ctx.fillRect(8, 48, 18, 10);
-      ctx.fillRect(26, 52, 16, 6);
-      ctx.fillRect(42, 46, 16, 12);
-      ctx.fillStyle = "#9e6432";
-      ctx.fillRect(14, 44, 12, 8);
-      ctx.fillRect(36, 48, 14, 8);
+      ctx.fillStyle = "#4f2e14";
+      ctx.fillRect(10, 74, 28, 14);
+      ctx.fillRect(38, 80, 24, 8);
+      ctx.fillRect(62, 72, 24, 16);
+      ctx.fillStyle = "#9e6232";
+      ctx.fillRect(18, 68, 18, 10);
+      ctx.fillRect(52, 72, 22, 10);
     });
 
-    // --- TOILETTE (Duke3D-Easter-Egg & Heilung!) ---
+    // --- TOILETTE (glänzendes Keramik-Becken mit Wasserspiegel & Spülkasten) ---
     sp.toilet = buildSpriteCanvas((ctx) => {
-      // Spülkasten
-      ctx.fillStyle = "#d8dee9";
-      ctx.fillRect(16, 16, 16, 20);
-      ctx.fillStyle = "#eceff4";
-      ctx.fillRect(18, 18, 12, 12);
-      ctx.fillStyle = "#8892a6";
-      ctx.fillRect(26, 21, 4, 3);
+      ctx.fillStyle = "#aeb8cc";
+      ctx.fillRect(22, 22, 28, 30);
+      ctx.fillStyle = "#e6ecf5";
+      ctx.fillRect(25, 24, 22, 22);
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(26, 24, 20, 4);
+      ctx.fillStyle = "#7c889e";
+      ctx.fillRect(38, 30, 6, 4);
       // Schüssel
-      ctx.fillStyle = "#e5e9f0";
-      ctx.fillRect(24, 30, 26, 16);
-      ctx.fillRect(28, 44, 16, 14);
-      ctx.fillStyle = "#9aa5b8";
-      ctx.fillRect(26, 32, 22, 4);
-      ctx.fillStyle = "#3b82f6";
-      ctx.fillRect(30, 33, 14, 3); // Wasser
-      ctx.fillStyle = "#7b869c";
-      ctx.fillRect(26, 56, 20, 3);
+      ctx.fillStyle = "#dce3f0";
+      ctx.fillRect(32, 44, 42, 26);
+      ctx.fillRect(38, 66, 28, 22);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(34, 45, 38, 7);
+      ctx.fillStyle = "#8a96ab";
+      ctx.fillRect(36, 52, 34, 14);
+      ctx.fillStyle = "#339af0";
+      ctx.fillRect(41, 54, 24, 9);
+      ctx.fillStyle = "#a5d8ff";
+      ctx.fillRect(43, 55, 12, 3);
+      ctx.fillStyle = "#6c788e";
+      ctx.fillRect(35, 85, 34, 4);
     });
 
-    // --- SCHALTER / KONSOLE (Interaktiv) ---
-    sp.console_off = buildSpriteCanvas((ctx) => {
-      ctx.fillStyle = "#2c3038";
-      ctx.fillRect(16, 18, 32, 42);
-      ctx.fillStyle = "#474e5c";
-      ctx.fillRect(18, 20, 28, 38);
-      ctx.fillStyle = "#141820";
-      ctx.fillRect(22, 24, 20, 14);
-      ctx.fillStyle = "#ff3333";
-      ctx.fillRect(25, 27, 14, 8);
-      ctx.fillStyle = "#ffaaaa";
-      ctx.fillRect(27, 28, 4, 2);
-      // Tastenfeld
-      ctx.fillStyle = "#111";
-      ctx.fillRect(22, 42, 20, 12);
-      ctx.fillStyle = "#ffb000";
-      ctx.fillRect(25, 45, 6, 6);
-    });
-
-    sp.console_on = buildSpriteCanvas((ctx) => {
-      ctx.fillStyle = "#2c3038";
-      ctx.fillRect(16, 18, 32, 42);
-      ctx.fillStyle = "#474e5c";
-      ctx.fillRect(18, 20, 28, 38);
-      ctx.fillStyle = "#141820";
-      ctx.fillRect(22, 24, 20, 14);
-      ctx.fillStyle = "#22ff66";
-      ctx.fillRect(25, 27, 14, 8);
-      ctx.fillStyle = "#ccffdd";
-      ctx.fillRect(27, 28, 4, 2);
-      ctx.fillStyle = "#111";
-      ctx.fillRect(22, 42, 20, 12);
-      ctx.fillStyle = "#00e5ff";
-      ctx.fillRect(25, 45, 6, 6);
-    });
+    // --- SCHALTER / SICHERHEITSKONSOLE ---
+    function drawConsole(ctx, active) {
+      ctx.fillStyle = "#20242c";
+      ctx.fillRect(22, 24, 52, 68);
+      ctx.fillStyle = "#474f60";
+      ctx.fillRect(25, 27, 46, 62);
+      ctx.fillStyle = "#6d778c";
+      ctx.fillRect(27, 29, 42, 4);
+      // Monitor
+      ctx.fillStyle = "#0b0f17";
+      ctx.fillRect(31, 34, 34, 22);
+      if (active) {
+        ctx.fillStyle = "rgba(40, 255, 110, 0.35)";
+        ctx.fillRect(28, 31, 40, 28);
+        ctx.fillStyle = "#22ff66";
+        ctx.fillRect(34, 37, 28, 16);
+        ctx.fillStyle = "#ccffdd";
+        ctx.fillRect(37, 40, 14, 4);
+      } else {
+        ctx.fillStyle = "rgba(255, 45, 45, 0.35)";
+        ctx.fillRect(28, 31, 40, 28);
+        ctx.fillStyle = "#ff2e2e";
+        ctx.fillRect(34, 37, 28, 16);
+        ctx.fillStyle = "#ffb3b3";
+        ctx.fillRect(37, 40, 14, 4);
+      }
+      // Tastenfeld & Kippschalter
+      ctx.fillStyle = "#12151c";
+      ctx.fillRect(31, 62, 34, 20);
+      ctx.fillStyle = active ? "#00e5ff" : "#ffb000";
+      ctx.fillRect(36, 67, 10, 10);
+      ctx.fillStyle = "#8892a6";
+      ctx.fillRect(52, 67, 8, 4);
+      ctx.fillRect(52, 74, 8, 4);
+    }
+    sp.console_off = buildSpriteCanvas((ctx) => drawConsole(ctx, false));
+    sp.console_on = buildSpriteCanvas((ctx) => drawConsole(ctx, true));
 
     // --- NEON JUKEBOX ---
     sp.jukebox = buildSpriteCanvas((ctx) => {
-      ctx.fillStyle = "#3b1d12";
-      ctx.fillRect(12, 16, 40, 44);
-      ctx.fillStyle = "#b3261e";
-      ctx.fillRect(14, 20, 36, 38);
+      ctx.fillStyle = "#2e120a";
+      ctx.fillRect(16, 20, 64, 72);
+      ctx.fillStyle = "#a61e18";
+      ctx.fillRect(19, 24, 58, 64);
+      ctx.fillStyle = "#e03128";
+      ctx.fillRect(22, 26, 16, 60);
+      // Leuchtender LED-Bogen
       ctx.fillStyle = "#ff9900";
-      ctx.fillRect(16, 22, 32, 8);
-      ctx.fillStyle = "#00e5ff";
-      ctx.fillRect(18, 33, 28, 8);
-      ctx.fillStyle = "#ff2e93";
-      ctx.fillRect(18, 45, 28, 4);
+      ctx.fillRect(22, 26, 52, 12);
       ctx.fillStyle = "#ffe066";
-      ctx.fillRect(22, 24, 20, 3);
+      ctx.fillRect(25, 29, 46, 5);
+      ctx.fillStyle = "#00e5ff";
+      ctx.fillRect(24, 43, 48, 13);
+      ctx.fillStyle = "#ccfaff";
+      ctx.fillRect(28, 46, 40, 4);
+      ctx.fillStyle = "#ff2e93";
+      ctx.fillRect(24, 62, 48, 6);
+      // Lautsprechergitter
       ctx.fillStyle = "#111";
-      ctx.fillRect(24, 34, 16, 6);
+      ctx.fillRect(28, 73, 40, 13);
+      ctx.fillStyle = "#3d4454";
+      for (let x = 30; x < 66; x += 6) ctx.fillRect(x, 74, 2, 11);
     });
 
     // --- EXIT TERMINAL ---
     sp.exit_terminal = buildSpriteCanvas((ctx) => {
-      ctx.fillStyle = "#1a2420";
-      ctx.fillRect(14, 8, 36, 52);
+      ctx.fillStyle = "#131f1a";
+      ctx.fillRect(18, 10, 60, 82);
       ctx.strokeStyle = "#33ff77";
-      ctx.lineWidth = 3;
-      ctx.strokeRect(16, 10, 32, 48);
-      ctx.fillStyle = "#0d3d1e";
-      ctx.fillRect(20, 14, 24, 22);
-      ctx.fillStyle = "#55ff99";
-      ctx.font = "bold 11px monospace";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(20, 12, 56, 78);
+      // Bildschirm
+      ctx.fillStyle = "#08331a";
+      ctx.fillRect(26, 18, 44, 32);
+      ctx.strokeStyle = "#99ffbb";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(26, 18, 44, 32);
+      ctx.fillStyle = "#66ffaa";
+      ctx.font = "bold 16px monospace";
       ctx.textAlign = "center";
-      ctx.fillText("EXIT", 32, 28);
-      ctx.fillStyle = "#22cc55";
-      ctx.fillRect(22, 42, 20, 12);
-      ctx.fillStyle = "#aaffcc";
-      ctx.fillRect(26, 45, 12, 6);
+      ctx.fillText("EXIT", 48, 39);
+      // Großer leuchtender Aktivierungsknopf
+      ctx.fillStyle = "#145c2e";
+      ctx.fillRect(30, 58, 36, 22);
+      ctx.fillStyle = "#33ff77";
+      ctx.fillRect(35, 62, 26, 14);
+      ctx.fillStyle = "#e6ffed";
+      ctx.fillRect(39, 64, 18, 5);
     });
 
-    // --- PICKUPS ---
+    // --- PICKUPS (klarer, kontrastreicher, mit dezentem Glanz) ---
     sp.medkit = buildSpriteCanvas((ctx) => {
-      ctx.fillStyle = "#f1f3f5";
-      ctx.fillRect(16, 24, 32, 26);
-      ctx.fillStyle = "#adb5bd";
-      ctx.fillRect(18, 26, 28, 22);
+      ctx.fillStyle = "#c8d0dc";
+      ctx.fillRect(22, 34, 52, 40);
       ctx.fillStyle = "#ffffff";
-      ctx.fillRect(20, 28, 24, 18);
+      ctx.fillRect(26, 37, 44, 34);
       ctx.fillStyle = "#e03131";
-      ctx.fillRect(28, 30, 8, 14);
-      ctx.fillRect(24, 34, 16, 6);
+      ctx.fillRect(43, 41, 10, 26);
+      ctx.fillRect(35, 49, 26, 10);
       ctx.fillStyle = "#495057";
-      ctx.fillRect(25, 20, 14, 4);
+      ctx.fillRect(37, 27, 22, 8);
+      ctx.fillStyle = "#868e96";
+      ctx.fillRect(40, 28, 16, 3);
     });
 
     sp.armor = buildSpriteCanvas((ctx) => {
-      // Duke3D Tactical Armor (grüne Schulterpanzer + Schutzweste)
-      ctx.fillStyle = "#1b4332";
-      ctx.fillRect(12, 18, 14, 14);
-      ctx.fillRect(38, 18, 14, 14);
-      ctx.fillRect(18, 22, 28, 32);
+      // Duke3D Tactical Armor mit Metallschattierung
+      ctx.fillStyle = "#143326";
+      ctx.fillRect(16, 26, 20, 22);
+      ctx.fillRect(60, 26, 20, 22);
+      ctx.fillRect(25, 30, 46, 50);
       ctx.fillStyle = "#2d936c";
-      ctx.fillRect(14, 20, 10, 10);
-      ctx.fillRect(40, 20, 10, 10);
-      ctx.fillRect(20, 24, 24, 26);
+      ctx.fillRect(19, 29, 14, 16);
+      ctx.fillRect(63, 29, 14, 16);
+      ctx.fillRect(28, 33, 40, 44);
       ctx.fillStyle = "#74c69d";
-      ctx.fillRect(24, 28, 16, 10);
+      ctx.fillRect(33, 38, 30, 16);
       ctx.fillStyle = "#d8f3dc";
-      ctx.fillRect(29, 30, 6, 6);
+      ctx.fillRect(43, 41, 10, 10);
+      ctx.fillStyle = "#0f241b";
+      ctx.fillRect(28, 71, 40, 6);
     });
 
     sp.ammo_shells = buildSpriteCanvas((ctx) => {
-      ctx.fillStyle = "#8b1e24";
-      ctx.fillRect(14, 32, 36, 22);
+      ctx.fillStyle = "#7a1820";
+      ctx.fillRect(20, 46, 56, 34);
       ctx.fillStyle = "#c92a2a";
-      ctx.fillRect(16, 34, 32, 18);
-      // Patronen oben
-      for (let i = 0; i < 4; i++) {
+      ctx.fillRect(23, 49, 50, 28);
+      ctx.fillStyle = "#ff8787";
+      ctx.fillRect(24, 50, 48, 4);
+      // 5 Patronen mit Messinghülsen
+      for (let i = 0; i < 5; i++) {
+        const x = 25 + i * 10;
         ctx.fillStyle = "#e03131";
-        ctx.fillRect(18 + i * 8, 22, 5, 12);
+        ctx.fillRect(x, 30, 7, 18);
+        ctx.fillStyle = "#ff6b6b";
+        ctx.fillRect(x + 1, 31, 2, 14);
         ctx.fillStyle = "#fcc419";
-        ctx.fillRect(18 + i * 8, 30, 5, 4);
+        ctx.fillRect(x, 42, 7, 6);
       }
     });
 
     sp.ammo_rockets = buildSpriteCanvas((ctx) => {
       for (let i = 0; i < 3; i++) {
-        const x = 16 + i * 11;
+        const x = 24 + i * 17;
         ctx.fillStyle = "#495057";
-        ctx.fillRect(x, 26, 7, 28);
+        ctx.fillRect(x, 34, 11, 44);
         ctx.fillStyle = "#ff5722";
-        ctx.fillRect(x + 1, 20, 5, 7);
-        ctx.fillStyle = "#adb5bd";
-        ctx.fillRect(x + 1, 34, 5, 12);
+        ctx.fillRect(x + 2, 24, 7, 11);
+        ctx.fillStyle = "#ff922b";
+        ctx.fillRect(x + 3, 26, 3, 6);
+        ctx.fillStyle = "#ced4da";
+        ctx.fillRect(x + 2, 46, 7, 18);
+        ctx.fillStyle = "#212529";
+        ctx.fillRect(x, 72, 11, 6);
       }
     });
 
     sp.shotgun_pickup = buildSpriteCanvas((ctx) => {
       ctx.fillStyle = "#5c3317";
-      ctx.fillRect(8, 38, 22, 12);
-      ctx.fillStyle = "#2b2d34";
-      ctx.fillRect(26, 28, 30, 8);
-      ctx.fillRect(26, 36, 26, 5);
+      ctx.fillRect(10, 54, 30, 18);
+      ctx.fillStyle = "#8f4e23";
+      ctx.fillRect(13, 56, 24, 10);
+      ctx.fillStyle = "#242730";
+      ctx.fillRect(36, 38, 48, 12);
+      ctx.fillRect(36, 50, 42, 8);
       ctx.fillStyle = "#868e96";
-      ctx.fillRect(34, 29, 20, 3);
+      ctx.fillRect(40, 39, 40, 4);
       ctx.fillStyle = "#d97706";
-      ctx.fillRect(26, 36, 10, 7);
+      ctx.fillRect(38, 50, 16, 10);
     });
 
     sp.rpg_pickup = buildSpriteCanvas((ctx) => {
-      ctx.fillStyle = "#2b593f";
-      ctx.fillRect(8, 26, 42, 16);
-      ctx.fillStyle = "#1e3b2a";
-      ctx.fillRect(12, 40, 10, 12);
-      ctx.fillStyle = "#4c8c6a";
-      ctx.fillRect(12, 28, 34, 5);
+      ctx.fillStyle = "#1b3526";
+      ctx.fillRect(12, 36, 64, 26);
+      ctx.fillStyle = "#346b4c";
+      ctx.fillRect(16, 39, 56, 18);
+      ctx.fillStyle = "#5ca67e";
+      ctx.fillRect(18, 40, 50, 6);
+      ctx.fillStyle = "#14261c";
+      ctx.fillRect(20, 60, 16, 18);
       ctx.fillStyle = "#ff3b1f";
-      ctx.fillRect(48, 29, 8, 10);
+      ctx.fillRect(74, 39, 12, 20);
       ctx.fillStyle = "#adb5bd";
-      ctx.fillRect(18, 23, 8, 4);
+      ctx.fillRect(26, 30, 12, 6);
     });
 
     sp.blue_keycard = buildSpriteCanvas((ctx) => {
-      // Leuchtende blaue Keycard
-      ctx.fillStyle = "rgba(0, 180, 255, 0.28)";
-      ctx.fillRect(8, 14, 48, 36);
-      ctx.fillStyle = "#0077cc";
-      ctx.fillRect(14, 20, 36, 24);
-      ctx.strokeStyle = "#7ce8ff";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(14, 20, 36, 24);
-      ctx.fillStyle = "#00d4ff";
-      ctx.fillRect(17, 23, 30, 6);
+      // Leuchtende blaue Keycard mit Halo
+      ctx.fillStyle = "rgba(0, 200, 255, 0.32)";
+      ctx.beginPath();
+      ctx.arc(48, 48, 42, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#0066bb";
+      ctx.fillRect(18, 28, 60, 40);
+      ctx.strokeStyle = "#99eeff";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(18, 28, 60, 40);
+      ctx.fillStyle = "#00d8ff";
+      ctx.fillRect(22, 32, 52, 11);
       ctx.fillStyle = "#e6faff";
-      ctx.fillRect(19, 32, 12, 8);
-      ctx.fillStyle = "#004488";
-      ctx.fillRect(34, 32, 10, 8);
+      ctx.fillRect(25, 48, 22, 14);
+      ctx.fillStyle = "#004080";
+      ctx.fillRect(52, 48, 18, 14);
       ctx.fillStyle = "#ffffff";
-      ctx.fillRect(36, 34, 6, 4);
+      ctx.fillRect(56, 52, 10, 6);
     });
 
     // --- PROJEKTILE & EFFEKTE ---
     sp.plasma_ball = buildSpriteCanvas((ctx) => {
-      // Runder glühender Plasma-Ball mit Strahlenkranz
-      ctx.fillStyle = "rgba(255, 50, 20, 0.28)";
-      ctx.fillRect(8, 22, 48, 20);
-      ctx.fillRect(22, 8, 20, 48);
-      ctx.fillRect(14, 14, 36, 36);
+      ctx.fillStyle = "rgba(255, 60, 20, 0.32)";
+      ctx.beginPath();
+      ctx.arc(48, 48, 40, 0, Math.PI * 2);
+      ctx.fill();
       ctx.fillStyle = "#ff3b1f";
       ctx.beginPath();
-      ctx.arc(32, 32, 16, 0, Math.PI * 2);
+      ctx.arc(48, 48, 26, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#ffaa22";
+      ctx.fillStyle = "#ffbb33";
       ctx.beginPath();
-      ctx.arc(32, 32, 11, 0, Math.PI * 2);
+      ctx.arc(48, 48, 18, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = "#ffffff";
       ctx.beginPath();
-      ctx.arc(32, 32, 6, 0, Math.PI * 2);
+      ctx.arc(48, 48, 10, 0, Math.PI * 2);
       ctx.fill();
     });
 
     sp.octaball = buildSpriteCanvas((ctx) => {
-      ctx.fillStyle = "rgba(0, 240, 255, 0.28)";
-      ctx.fillRect(8, 22, 48, 20);
-      ctx.fillRect(22, 8, 20, 48);
-      ctx.fillRect(14, 14, 36, 36);
+      ctx.fillStyle = "rgba(0, 240, 255, 0.35)";
+      ctx.beginPath();
+      ctx.arc(48, 48, 42, 0, Math.PI * 2);
+      ctx.fill();
       ctx.fillStyle = "#00d8ff";
       ctx.beginPath();
-      ctx.arc(32, 32, 17, 0, Math.PI * 2);
+      ctx.arc(48, 48, 27, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#a8ffff";
+      ctx.fillStyle = "#b8ffff";
       ctx.beginPath();
-      ctx.arc(32, 32, 11, 0, Math.PI * 2);
+      ctx.arc(48, 48, 18, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = "#ffffff";
       ctx.beginPath();
-      ctx.arc(32, 32, 6, 0, Math.PI * 2);
+      ctx.arc(48, 48, 10, 0, Math.PI * 2);
       ctx.fill();
     });
 
     sp.rocket_proj = buildSpriteCanvas((ctx) => {
-      // Kompakte Retro-Rakete mit Feuerschweif
-      ctx.fillStyle = "#ff5500";
-      ctx.fillRect(22, 42, 20, 12);
+      ctx.fillStyle = "#ff4400";
+      ctx.fillRect(34, 62, 28, 18);
       ctx.fillStyle = "#ffee55";
-      ctx.fillRect(26, 42, 12, 10);
-      ctx.fillStyle = "#adb5bd";
-      ctx.fillRect(24, 18, 16, 24);
+      ctx.fillRect(40, 62, 16, 16);
+      ctx.fillStyle = "#ced4da";
+      ctx.fillRect(36, 26, 24, 38);
       ctx.fillStyle = "#ff3b1f";
       ctx.beginPath();
-      ctx.moveTo(32, 8);
-      ctx.lineTo(41, 20);
-      ctx.lineTo(23, 20);
+      ctx.moveTo(48, 10);
+      ctx.lineTo(60, 28);
+      ctx.lineTo(36, 28);
       ctx.closePath();
       ctx.fill();
       ctx.fillStyle = "#495057";
-      ctx.fillRect(20, 36, 6, 10);
-      ctx.fillRect(38, 36, 6, 10);
+      ctx.fillRect(28, 54, 10, 16);
+      ctx.fillRect(58, 54, 10, 16);
     });
 
     sp.bullet_hole = buildSpriteCanvas((ctx) => {
-      ctx.fillStyle = "rgba(15, 12, 14, 0.78)";
-      ctx.fillRect(22, 22, 20, 20);
-      ctx.fillStyle = "rgba(90, 82, 85, 0.55)";
-      ctx.fillRect(16, 28, 32, 8);
-      ctx.fillRect(28, 16, 8, 32);
+      ctx.fillStyle = "rgba(18, 14, 16, 0.85)";
+      ctx.fillRect(32, 32, 32, 32);
+      ctx.fillStyle = "rgba(110, 102, 108, 0.55)";
+      ctx.fillRect(22, 42, 52, 12);
+      ctx.fillRect(42, 22, 12, 52);
       ctx.fillStyle = "#050505";
-      ctx.fillRect(27, 27, 10, 10);
+      ctx.fillRect(40, 40, 16, 16);
     });
 
-    // Explosion (3 Frames)
+    // 3-stufige Explosion (96x96)
     sp.explosion0 = buildSpriteCanvas((ctx) => {
-      ctx.fillStyle = "#ff4500";
-      ctx.fillRect(10, 10, 44, 44);
+      ctx.fillStyle = "#ff4400";
+      ctx.beginPath(); ctx.arc(48, 48, 44, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "#ffaa00";
-      ctx.fillRect(16, 16, 32, 32);
-      ctx.fillStyle = "#ffffbb";
-      ctx.fillRect(24, 24, 16, 16);
+      ctx.beginPath(); ctx.arc(48, 48, 32, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ffffcc";
+      ctx.beginPath(); ctx.arc(48, 48, 18, 0, Math.PI * 2); ctx.fill();
     });
     sp.explosion1 = buildSpriteCanvas((ctx) => {
       ctx.fillStyle = "#d9480f";
-      ctx.fillRect(4, 8, 56, 48);
+      ctx.beginPath(); ctx.arc(48, 48, 46, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "#ff922b";
-      ctx.fillRect(10, 12, 44, 38);
+      ctx.beginPath(); ctx.arc(48, 48, 34, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "#fff3bf";
-      ctx.fillRect(18, 18, 28, 26);
+      ctx.beginPath(); ctx.arc(48, 48, 20, 0, Math.PI * 2); ctx.fill();
     });
     sp.explosion2 = buildSpriteCanvas((ctx) => {
-      ctx.fillStyle = "#495057";
-      ctx.fillRect(10, 14, 44, 40);
-      ctx.fillStyle = "#868e96";
-      ctx.fillRect(16, 18, 32, 32);
+      ctx.fillStyle = "#3d424a";
+      ctx.beginPath(); ctx.arc(48, 48, 42, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#6e7782";
+      ctx.beginPath(); ctx.arc(48, 48, 28, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "#ff6b6b";
-      ctx.fillRect(24, 26, 16, 14);
+      ctx.beginPath(); ctx.arc(48, 48, 14, 0, Math.PI * 2); ctx.fill();
     });
 
-    // Bodenflecken (Blut / Einschussloch)
     sp.blood_splat = buildSpriteCanvas((ctx) => {
-      ctx.fillStyle = "rgba(145, 12, 22, 0.85)";
-      ctx.fillRect(14, 42, 36, 16);
-      ctx.fillRect(8, 46, 48, 8);
-      ctx.fillStyle = "rgba(190, 22, 34, 0.85)";
-      ctx.fillRect(20, 44, 24, 10);
+      ctx.fillStyle = "rgba(135, 10, 20, 0.9)";
+      ctx.fillRect(20, 62, 56, 24);
+      ctx.fillRect(10, 68, 76, 14);
+      ctx.fillStyle = "rgba(205, 22, 36, 0.88)";
+      ctx.fillRect(28, 66, 40, 16);
+      ctx.fillRect(16, 71, 12, 6);
+      ctx.fillRect(68, 68, 12, 8);
     });
 
     sp.scorch = buildSpriteCanvas((ctx) => {
-      ctx.fillStyle = "rgba(20, 18, 22, 0.85)";
-      ctx.fillRect(12, 42, 40, 16);
-      ctx.fillStyle = "rgba(45, 42, 48, 0.85)";
-      ctx.fillRect(18, 45, 28, 10);
+      ctx.fillStyle = "rgba(16, 14, 18, 0.88)";
+      ctx.fillRect(18, 62, 60, 24);
+      ctx.fillStyle = "rgba(48, 45, 52, 0.85)";
+      ctx.fillRect(26, 66, 44, 16);
     });
 
     return sp;
   }
 
-  // ==================== WAFFEN (EGOPERSPEKTIVE 240x140) ====================
+  // ==================== WAFFEN (280x165, deutlich schärfer & detaillierter!) ====================
   function buildWeapons() {
-    const W = 240, H = 140;
+    const W = 280, H = 165;
 
-    // 1. PISTOLE (M1911 + Duke-Arm mit rotem Armband)
+    // 1. M1911 PISTOLE + schattierter Duke-Arm mit rotem Armband & Schnalle
     function drawPistol(ctx, firing) {
-      // Rechter Arm (muskulös, Duke-Style)
-      ctx.fillStyle = "#d99873";
-      ctx.fillRect(134, 74, 46, 66);
-      ctx.fillRect(122, 92, 62, 48);
-      ctx.fillStyle = "#b67652";
-      ctx.fillRect(134, 74, 12, 66);
-      // Rotes Duke-Armband
-      ctx.fillStyle = "#d92626";
-      ctx.fillRect(124, 108, 60, 14);
-      ctx.fillStyle = "#ff6666";
-      ctx.fillRect(128, 110, 52, 4);
+      // Muskulöser rechter Arm mit Licht/Schatten-Verlauf
+      ctx.fillStyle = "#c98b66";
+      ctx.fillRect(154, 86, 56, 79);
+      ctx.fillRect(140, 106, 74, 59);
+      ctx.fillStyle = "#e6ac87";
+      ctx.fillRect(164, 90, 26, 75);
+      ctx.fillStyle = "#965d3e";
+      ctx.fillRect(146, 106, 14, 59);
+      ctx.fillRect(140, 152, 74, 13);
+      // Rotes Duke-Lederarmband mit Schnalle
+      ctx.fillStyle = "#b81d1d";
+      ctx.fillRect(144, 122, 70, 20);
+      ctx.fillStyle = "#e63333";
+      ctx.fillRect(148, 125, 62, 8);
+      ctx.fillStyle = "#ffd147";
+      ctx.fillRect(198, 124, 12, 16);
+      ctx.fillStyle = "#664400";
+      ctx.fillRect(201, 127, 6, 10);
 
       if (firing) {
-        // Rückstoß nach oben
-        ctx.fillStyle = "#1d1f26";
-        ctx.fillRect(114, 56, 30, 48);
-        ctx.fillStyle = "#3d424f";
-        ctx.fillRect(117, 54, 24, 44);
-        ctx.fillStyle = "#868e96";
-        ctx.fillRect(120, 58, 18, 12);
-        // Großes gezacktes Duke-Mündungsfeuer
-        ctx.fillStyle = "#ff5500";
-        ctx.fillRect(98, 14, 62, 44);
-        ctx.fillRect(108, 4, 42, 58);
-        ctx.fillStyle = "#ffbb00";
-        ctx.fillRect(106, 16, 46, 34);
-        ctx.fillRect(114, 8, 30, 46);
+        ctx.fillStyle = "#15171f";
+        ctx.fillRect(128, 66, 38, 58);
+        ctx.fillStyle = "#474e60";
+        ctx.fillRect(132, 64, 30, 52);
+        ctx.fillStyle = "#8f99ad";
+        ctx.fillRect(135, 66, 8, 44);
+        // Großes gezacktes Mündungsfeuer
+        ctx.fillStyle = "#ff4400";
+        ctx.fillRect(108, 12, 80, 54);
+        ctx.fillRect(122, 2, 52, 68);
+        ctx.fillStyle = "#ffaa00";
+        ctx.fillRect(118, 16, 60, 42);
+        ctx.fillRect(128, 8, 40, 54);
+        ctx.fillStyle = "#fff3b0";
+        ctx.fillRect(128, 22, 40, 28);
         ctx.fillStyle = "#ffffff";
-        ctx.fillRect(116, 22, 26, 24);
+        ctx.fillRect(136, 26, 24, 18);
       } else {
-        // Pistolenlauf
-        ctx.fillStyle = "#1b1d24";
-        ctx.fillRect(114, 42, 30, 62);
-        ctx.fillStyle = "#464d5e";
-        ctx.fillRect(117, 42, 24, 54);
-        ctx.fillStyle = "#6e778a";
-        ctx.fillRect(119, 44, 6, 42);
-        ctx.fillStyle = "#0e1016";
-        ctx.fillRect(123, 44, 12, 6); // Kimme/Korn
-        // Griff / Schlitten
-        ctx.fillStyle = "#2c2f3a";
-        ctx.fillRect(118, 82, 22, 28);
+        // Pistolenlauf mit metallischem Glanzverlauf
+        ctx.fillStyle = "#14161d";
+        ctx.fillRect(128, 46, 38, 78);
+        ctx.fillStyle = "#4a5264";
+        ctx.fillRect(132, 48, 30, 68);
+        ctx.fillStyle = "#8a95ab";
+        ctx.fillRect(135, 50, 8, 58);
+        ctx.fillStyle = "#262a36";
+        ctx.fillRect(152, 48, 10, 68);
+        // Kimme & Korn
+        ctx.fillStyle = "#0a0c10";
+        ctx.fillRect(141, 48, 12, 7);
+        ctx.fillStyle = "#e0e6f0";
+        ctx.fillRect(145, 49, 4, 3);
+        // Griff & Schlitten-Details
+        ctx.fillStyle = "#262936";
+        ctx.fillRect(133, 98, 28, 32);
+        ctx.fillStyle = "#181a22";
+        for (let y = 70; y < 94; y += 6) ctx.fillRect(154, y, 7, 3);
       }
     }
 
-    // 2. SHOTGUN (Pump-Action Schrotflinte)
+    // 2. SHOTGUN (stahlschimmernder Lauf, Holzmaserung, doppelte Rohre)
     function drawShotgun(ctx, mode) {
-      // mode: 'idle', 'fire', 'pump'
-      // Beide Arme
-      ctx.fillStyle = "#d99873";
-      ctx.fillRect(48, 96, 44, 44);
-      ctx.fillRect(152, 96, 44, 44);
-      ctx.fillStyle = "#d92626";
-      ctx.fillRect(54, 112, 38, 14);
-      ctx.fillRect(152, 112, 38, 14);
+      ctx.fillStyle = "#c98b66";
+      ctx.fillRect(48, 108, 52, 57);
+      ctx.fillRect(180, 108, 52, 57);
+      ctx.fillStyle = "#e6ac87";
+      ctx.fillRect(54, 110, 20, 55);
+      ctx.fillRect(190, 110, 20, 55);
+      ctx.fillStyle = "#b81d1d";
+      ctx.fillRect(54, 128, 46, 18);
+      ctx.fillRect(180, 128, 46, 18);
 
-      const kickY = mode === "fire" ? -16 : mode === "pump" ? 8 : 0;
-      const pumpOff = mode === "pump" ? 18 : 0;
+      const kickY = mode === "fire" ? -22 : mode === "pump" ? 10 : 0;
+      const pumpOff = mode === "pump" ? 24 : 0;
 
-      // Holzschaft & Vorderschaft
-      ctx.fillStyle = "#6b3a18";
-      ctx.fillRect(92, 92 + kickY, 56, 48);
-      ctx.fillStyle = "#8f4e23";
-      ctx.fillRect(96, 96 + kickY, 48, 42);
-      ctx.fillStyle = "#a8622e";
-      ctx.fillRect(96, 78 + kickY + pumpOff, 48, 26);
-      ctx.fillStyle = "#5c2f12";
-      for (let y = 82 + kickY + pumpOff; y < 102 + kickY + pumpOff; y += 5) {
-        ctx.fillRect(96, y, 48, 2);
+      // Holzschaft mit Maserung
+      ctx.fillStyle = "#5c3014";
+      ctx.fillRect(102, 104 + kickY, 76, 61);
+      ctx.fillStyle = "#854721";
+      ctx.fillRect(108, 108 + kickY, 64, 55);
+      ctx.fillStyle = "#a65e2e";
+      ctx.fillRect(112, 112 + kickY, 18, 48);
+
+      // Geriffelter Vorderschaft (Pump-Griff)
+      ctx.fillStyle = "#945224";
+      ctx.fillRect(106, 88 + kickY + pumpOff, 68, 32);
+      ctx.fillStyle = "#593012";
+      for (let y = 92 + kickY + pumpOff; y < 116 + kickY + pumpOff; y += 6) {
+        ctx.fillRect(108, y, 64, 3);
       }
 
-      // Stahllauf (Doppellauf / dicker Lauf)
-      ctx.fillStyle = "#1f2229";
-      ctx.fillRect(96, 26 + kickY, 48, 62);
-      ctx.fillStyle = "#4b5262";
-      ctx.fillRect(99, 28 + kickY, 16, 58);
-      ctx.fillRect(125, 28 + kickY, 16, 58);
-      ctx.fillStyle = "#7b8499";
-      ctx.fillRect(101, 30 + kickY, 4, 50);
-      ctx.fillRect(127, 30 + kickY, 4, 50);
-      // Mündung
-      ctx.fillStyle = "#0c0d11";
-      ctx.fillRect(99, 26 + kickY, 16, 8);
-      ctx.fillRect(125, 26 + kickY, 16, 8);
+      // Doppelter Stahllauf mit metallischen Highlights
+      ctx.fillStyle = "#1a1d24";
+      ctx.fillRect(106, 26 + kickY, 68, 72);
+      ctx.fillStyle = "#4b5366";
+      ctx.fillRect(110, 28 + kickY, 24, 68);
+      ctx.fillRect(146, 28 + kickY, 24, 68);
+      ctx.fillStyle = "#9aa5bd";
+      ctx.fillRect(113, 30 + kickY, 6, 60);
+      ctx.fillRect(149, 30 + kickY, 6, 60);
+      ctx.fillStyle = "#0c0d12";
+      ctx.fillRect(110, 26 + kickY, 24, 11);
+      ctx.fillRect(146, 26 + kickY, 24, 11);
+      // Visierperne
+      ctx.fillStyle = "#ffd147";
+      ctx.fillRect(138, 24 + kickY, 4, 6);
 
       if (mode === "fire") {
-        // Großes gezacktes Shotgun-Mündungsfeuer
         ctx.fillStyle = "#ff4400";
-        ctx.fillRect(60, 0, 120, 52);
-        ctx.fillRect(76, 0, 88, 62);
+        ctx.fillRect(66, 0, 148, 58);
+        ctx.fillRect(84, 0, 112, 72);
         ctx.fillStyle = "#ffaa00";
-        ctx.fillRect(74, 4, 92, 42);
-        ctx.fillRect(88, 6, 64, 50);
-        ctx.fillStyle = "#ffffcc";
-        ctx.fillRect(96, 12, 48, 30);
+        ctx.fillRect(80, 4, 120, 48);
+        ctx.fillStyle = "#fff3b0";
+        ctx.fillRect(98, 10, 84, 34);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(114, 16, 52, 22);
       }
     }
 
-    // 3. RPG / RAKETENWERFER
+    // 3. RPG RAKETENWERFER (massiv, olivgrün, Zielfernrohr & Warnstreifen)
     function drawRPG(ctx, firing) {
-      const kickY = firing ? -18 : 0;
-      // Arme
-      ctx.fillStyle = "#d99873";
-      ctx.fillRect(40, 98, 42, 42);
-      ctx.fillRect(158, 98, 42, 42);
+      const kickY = firing ? -24 : 0;
+      ctx.fillStyle = "#c98b66";
+      ctx.fillRect(40, 112, 48, 53);
+      ctx.fillRect(192, 112, 48, 53);
 
-      // Dicker olivgrüner Raketenwerfer-Zylinder
-      ctx.fillStyle = "#1c2e22";
-      ctx.fillRect(78, 22 + kickY, 84, 118);
-      ctx.fillStyle = "#2f5a40";
-      ctx.fillRect(82, 26 + kickY, 76, 114);
-      ctx.fillStyle = "#468565";
-      ctx.fillRect(86, 28 + kickY, 18, 108);
-      ctx.fillStyle = "#182b1f";
-      ctx.fillRect(142, 26 + kickY, 16, 114);
+      ctx.fillStyle = "#15261c";
+      ctx.fillRect(88, 24 + kickY, 104, 141);
+      ctx.fillStyle = "#2b543d";
+      ctx.fillRect(94, 28 + kickY, 92, 137);
+      ctx.fillStyle = "#498266";
+      ctx.fillRect(100, 30 + kickY, 24, 130);
+      ctx.fillStyle = "#172c20";
+      ctx.fillRect(164, 28 + kickY, 18, 137);
 
-      // Warnstreifen & Zielvisier
+      // Warnband
       ctx.fillStyle = "#ffb000";
-      ctx.fillRect(82, 66 + kickY, 76, 12);
+      ctx.fillRect(94, 74 + kickY, 92, 16);
       ctx.fillStyle = "#111";
-      for (let x = 86; x < 152; x += 14) {
-        ctx.fillRect(x, 66 + kickY, 6, 12);
-      }
-      ctx.fillStyle = "#14161c";
-      ctx.fillRect(108, 6 + kickY, 24, 20);
-      ctx.fillStyle = "#00e5ff";
-      ctx.fillRect(113, 10 + kickY, 14, 10);
+      for (let x = 98; x < 182; x += 16) ctx.fillRect(x, 74 + kickY, 8, 16);
 
-      // Mündungsöffnung
-      ctx.fillStyle = "#0a0d0b";
-      ctx.fillRect(88, 22 + kickY, 64, 12);
+      // Zielfernrohr mit blauer Linse
+      ctx.fillStyle = "#11141c";
+      ctx.fillRect(124, 4 + kickY, 32, 26);
+      ctx.fillStyle = "#00e5ff";
+      ctx.fillRect(130, 9 + kickY, 20, 14);
+      ctx.fillStyle = "#ccfaff";
+      ctx.fillRect(132, 11 + kickY, 6, 4);
+
+      ctx.fillStyle = "#080c0a";
+      ctx.fillRect(100, 24 + kickY, 80, 16);
       if (firing) {
         ctx.fillStyle = "#ff4400";
-        ctx.fillRect(66, 0, 108, 32);
-        ctx.fillStyle = "#ffee66";
-        ctx.fillRect(84, 4, 72, 24);
+        ctx.fillRect(68, 0, 144, 40);
+        ctx.fillStyle = "#ffdd55";
+        ctx.fillRect(86, 2, 108, 30);
         ctx.fillStyle = "#ffffff";
-        ctx.fillRect(100, 8, 40, 16);
+        ctx.fillRect(106, 6, 68, 22);
       }
     }
 
-    // 4. MIGHTY BOOT TRITT (F-Taste)
+    // 4. MIGHTY BOOT TRITT
     function drawBoot(ctx) {
-      // Großer Duke-Stiefel mit rotem Sneaker-Akzent
-      ctx.fillStyle = "#d99873";
-      ctx.fillRect(72, 92, 96, 48);
-      ctx.fillStyle = "#d92626";
-      ctx.fillRect(76, 96, 88, 26);
+      ctx.fillStyle = "#c98b66";
+      ctx.fillRect(82, 108, 116, 57);
+      ctx.fillStyle = "#d42020";
+      ctx.fillRect(86, 112, 108, 34);
       ctx.fillStyle = "#f1f3f5";
-      ctx.fillRect(72, 80, 96, 18); // weiße Sohle
-      ctx.fillStyle = "#222";
-      ctx.fillRect(82, 38, 76, 46);
+      ctx.fillRect(80, 92, 120, 24);
+      ctx.fillStyle = "#1a1c22";
+      ctx.fillRect(92, 42, 96, 54);
       ctx.fillStyle = "#d92626";
-      ctx.fillRect(88, 42, 64, 34);
-      ctx.fillStyle = "#f8f9fa";
-      ctx.fillRect(96, 50, 48, 10); // Schnürsenkel
-      ctx.fillStyle = "#111";
-      ctx.fillRect(78, 74, 84, 8);
+      ctx.fillRect(100, 46, 80, 42);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(110, 56, 60, 12);
+      ctx.fillStyle = "#0e1014";
+      ctx.fillRect(86, 86, 108, 10);
     }
 
-    const weapons = {};
-    weapons.pistol = {
-      idle: (() => { const c = makeCanvas(W, H); drawPistol(makeCtx(c), false); return c; })(),
-      fire: (() => { const c = makeCanvas(W, H); drawPistol(makeCtx(c), true); return c; })()
+    return {
+      pistol: {
+        idle: (() => { const c = makeCanvas(W, H); drawPistol(makeCtx(c), false); return c; })(),
+        fire: (() => { const c = makeCanvas(W, H); drawPistol(makeCtx(c), true); return c; })()
+      },
+      shotgun: {
+        idle: (() => { const c = makeCanvas(W, H); drawShotgun(makeCtx(c), "idle"); return c; })(),
+        fire: (() => { const c = makeCanvas(W, H); drawShotgun(makeCtx(c), "fire"); return c; })(),
+        pump: (() => { const c = makeCanvas(W, H); drawShotgun(makeCtx(c), "pump"); return c; })()
+      },
+      rpg: {
+        idle: (() => { const c = makeCanvas(W, H); drawRPG(makeCtx(c), false); return c; })(),
+        fire: (() => { const c = makeCanvas(W, H); drawRPG(makeCtx(c), true); return c; })()
+      },
+      boot: (() => { const c = makeCanvas(W, H); drawBoot(makeCtx(c)); return c; })()
     };
-    weapons.shotgun = {
-      idle: (() => { const c = makeCanvas(W, H); drawShotgun(makeCtx(c), "idle"); return c; })(),
-      fire: (() => { const c = makeCanvas(W, H); drawShotgun(makeCtx(c), "fire"); return c; })(),
-      pump: (() => { const c = makeCanvas(W, H); drawShotgun(makeCtx(c), "pump"); return c; })()
-    };
-    weapons.rpg = {
-      idle: (() => { const c = makeCanvas(W, H); drawRPG(makeCtx(c), false); return c; })(),
-      fire: (() => { const c = makeCanvas(W, H); drawRPG(makeCtx(c), true); return c; })()
-    };
-    weapons.boot = (() => { const c = makeCanvas(W, H); drawBoot(makeCtx(c)); return c; })();
-
-    return weapons;
   }
 
-  // ==================== DUKE-GESICHT IM HUD (40x40) ====================
+  // ==================== DUKE-GESICHT IM HUD (64x64 — deutlich detaillierter!) ====================
   function buildDukeFaces() {
+    const S = 64;
     const faces = {};
 
     function drawFace(expr) {
-      const c = makeCanvas(40, 40);
+      const c = makeCanvas(S, S);
       const ctx = makeCtx(c);
 
-      // Hintergrund im Porträtrahmen
-      ctx.fillStyle = "#1b1614";
-      ctx.fillRect(0, 0, 40, 40);
+      ctx.fillStyle = "#171312";
+      ctx.fillRect(0, 0, S, S);
+      // Dezenter Porträt-Verlauf im Hintergrund
+      ctx.fillStyle = "#261e1c";
+      ctx.fillRect(4, 4, 56, 56);
 
       const isDead = expr === "dead";
       const isHurt = expr === "hurt" || expr === "low_hp";
       const isFire = expr === "fire";
       const isGrin = expr === "grin";
 
-      // Nacken & Hals
-      ctx.fillStyle = isDead ? "#a6785e" : "#d4936c";
-      ctx.fillRect(13, 28, 14, 12);
-      ctx.fillStyle = "#9b6446";
-      ctx.fillRect(16, 30, 8, 10);
+      // Hals & Nackenmuskeln
+      ctx.fillStyle = isDead ? "#9e7058" : "#c98760";
+      ctx.fillRect(20, 44, 24, 20);
+      ctx.fillStyle = "#8f5a3e";
+      ctx.fillRect(26, 47, 12, 17);
+      ctx.fillStyle = isDead ? "#b07e66" : "#e3a27d";
+      ctx.fillRect(22, 45, 6, 19);
 
-      // Kopf / Kiefer (markantes Duke-Kinn)
-      ctx.fillStyle = isDead ? "#a6785e" : "#dfa07a";
-      ctx.fillRect(9, 8, 22, 22);
-      ctx.fillRect(11, 28, 18, 4);
-      // Kinn-Grübchen
-      ctx.fillStyle = "#a86d4c";
-      ctx.fillRect(18, 29, 4, 3);
+      // Markantes Duke-Gesicht (Wangenknochen, Kieferpartie, Kinn)
+      ctx.fillStyle = isDead ? "#a6775e" : "#e6a680";
+      ctx.fillRect(14, 14, 36, 32);
+      ctx.fillRect(18, 44, 28, 8);
+      // Schattierung links/rechts für 3D-Plastizität
+      ctx.fillStyle = isDead ? "#855c48" : "#bf7d58";
+      ctx.fillRect(14, 16, 6, 28);
+      ctx.fillRect(44, 16, 6, 28);
+      ctx.fillRect(18, 46, 28, 4);
+      // Wangen-Highlights
+      ctx.fillStyle = isDead ? "#b88a72" : "#f7be9b";
+      ctx.fillRect(21, 26, 8, 7);
+      ctx.fillRect(35, 26, 8, 7);
+      // Markantes gespaltenes Duke-Kinn
+      ctx.fillStyle = "#9e6244";
+      ctx.fillRect(29, 47, 6, 5);
+      ctx.fillStyle = "#f7be9b";
+      ctx.fillRect(22, 45, 6, 4);
+      ctx.fillRect(36, 45, 6, 4);
 
-      // Ikonischer blondierter Flat-Top / Scheitel
-      ctx.fillStyle = isDead ? "#8f7d3a" : "#e8c24c";
-      ctx.fillRect(8, 3, 24, 7);
-      ctx.fillRect(10, 1, 20, 4);
-      ctx.fillStyle = "#fff099";
-      ctx.fillRect(11, 2, 16, 3);
-      ctx.fillStyle = "#9c7c24";
-      ctx.fillRect(8, 9, 3, 5);
-      ctx.fillRect(29, 9, 3, 5);
+      // Ikonischer blondierter Duke Flat-Top mit Strähnen
+      ctx.fillStyle = isDead ? "#8f7b38" : "#e3b83e";
+      ctx.fillRect(12, 5, 40, 12);
+      ctx.fillRect(15, 2, 34, 6);
+      ctx.fillStyle = isDead ? "#b59f54" : "#ffe275";
+      ctx.fillRect(17, 3, 30, 6);
+      ctx.fillRect(15, 6, 10, 6);
+      ctx.fillRect(39, 6, 10, 6);
+      ctx.fillStyle = "#9c7820";
+      ctx.fillRect(12, 15, 5, 8);
+      ctx.fillRect(47, 15, 5, 8);
+      // Haar-Strähnenlinien
+      ctx.fillStyle = "#fff4b8";
+      [20, 28, 36, 43].forEach(hx => ctx.fillRect(hx, 3, 3, 5));
 
-      // Augenposition je nach Blickrichtung
       let eyeShift = 0;
-      if (expr === "left") eyeShift = -3;
-      if (expr === "right") eyeShift = 3;
+      if (expr === "left") eyeShift = -4;
+      if (expr === "right") eyeShift = 4;
 
       if (isDead) {
-        // Sonnenbrille oder X-Augen
+        // Coole schwarze Duke-Sonnenbrille bei K.O.!
         ctx.fillStyle = "#111";
-        ctx.fillRect(11, 13, 7, 5);
-        ctx.fillRect(22, 13, 7, 5);
-        ctx.fillStyle = "#333";
-        ctx.fillRect(10, 14, 20, 2);
-        // Blut auf Stirn
-        ctx.fillStyle = "#a80f1c";
-        ctx.fillRect(10, 8, 18, 4);
+        ctx.fillRect(15, 21, 14, 10);
+        ctx.fillRect(35, 21, 14, 10);
+        ctx.fillRect(27, 23, 10, 4);
+        ctx.fillStyle = "#445060";
+        ctx.fillRect(17, 23, 8, 3);
+        ctx.fillRect(37, 23, 8, 3);
       } else {
-        // Augenbrauen
-        ctx.fillStyle = "#8f6820";
-        ctx.fillRect(11 + eyeShift, 11, 7, 2);
-        ctx.fillRect(22 + eyeShift, 11, 7, 2);
+        // Schatten unter Stirn
+        ctx.fillStyle = "rgba(80, 35, 15, 0.35)";
+        ctx.fillRect(16 + eyeShift, 17, 32, 5);
+        // Brauen
+        ctx.fillStyle = "#946e1e";
+        ctx.fillRect(17 + eyeShift, 17, 12, 3);
+        ctx.fillRect(35 + eyeShift, 17, 12, 3);
         // Augenweiß
         ctx.fillStyle = "#ffffff";
-        ctx.fillRect(12 + eyeShift, 14, 6, 4);
-        ctx.fillRect(22 + eyeShift, 14, 6, 4);
-        // Pupillen
-        ctx.fillStyle = "#1d88e5";
-        ctx.fillRect(14 + eyeShift, 14, 3, 4);
-        ctx.fillRect(24 + eyeShift, 14, 3, 4);
-        ctx.fillStyle = "#000";
-        ctx.fillRect(15 + eyeShift, 15, 2, 2);
-        ctx.fillRect(25 + eyeShift, 15, 2, 2);
+        ctx.fillRect(18 + eyeShift, 22, 10, 6);
+        ctx.fillRect(36 + eyeShift, 22, 10, 6);
+        // Blaue Iris & Pupille + Glanzpunkt
+        ctx.fillStyle = "#1b8fe8";
+        ctx.fillRect(21 + eyeShift, 22, 5, 6);
+        ctx.fillRect(39 + eyeShift, 22, 5, 6);
+        ctx.fillStyle = "#051326";
+        ctx.fillRect(22 + eyeShift, 23, 3, 4);
+        ctx.fillRect(40 + eyeShift, 23, 3, 4);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(22 + eyeShift, 22, 2, 2);
+        ctx.fillRect(40 + eyeShift, 22, 2, 2);
       }
 
-      // Nase
-      ctx.fillStyle = "#b57652";
-      ctx.fillRect(18 + Math.floor(eyeShift / 2), 17, 4, 5);
+      // Nase mit Licht & Schatten
+      ctx.fillStyle = "#f7be9b";
+      ctx.fillRect(29, 25, 6, 9);
+      ctx.fillStyle = "#ad6c4b";
+      ctx.fillRect(26, 33, 12, 3);
 
       // Mund
       if (isGrin) {
-        ctx.fillStyle = "#6b1d1d";
-        ctx.fillRect(12, 23, 16, 5);
+        ctx.fillStyle = "#6e1c1c";
+        ctx.fillRect(19, 39, 26, 8);
         ctx.fillStyle = "#ffffff";
-        ctx.fillRect(13, 23, 14, 3);
+        ctx.fillRect(21, 39, 22, 5);
       } else if (isFire) {
-        // Grimmig / Zähne gefletscht
-        ctx.fillStyle = "#fff";
-        ctx.fillRect(13, 24, 14, 3);
-        ctx.fillStyle = "#2b0d0d";
-        ctx.fillRect(13, 25, 14, 1);
-      } else if (isHurt) {
-        // Schmerzverzerrt
-        ctx.fillStyle = "#3b0d12";
-        ctx.fillRect(15, 23, 10, 4);
         ctx.fillStyle = "#ffffff";
-        ctx.fillRect(16, 23, 8, 2);
+        ctx.fillRect(20, 40, 24, 5);
+        ctx.fillStyle = "#2b0d0d";
+        ctx.fillRect(20, 42, 24, 2);
+      } else if (isHurt) {
+        ctx.fillStyle = "#3b0d12";
+        ctx.fillRect(23, 39, 18, 7);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(25, 39, 14, 3);
       } else if (isDead) {
         ctx.fillStyle = "#3b0d12";
-        ctx.fillRect(15, 24, 10, 3);
+        ctx.fillRect(23, 41, 18, 4);
       } else {
-        // Cooles selbstbewusstes Lächeln
-        ctx.fillStyle = "#7a3a2a";
-        ctx.fillRect(13, 24, 14, 3);
+        // Selbstbewusstes Duke-Lächeln
+        ctx.fillStyle = "#7a3626";
+        ctx.fillRect(21, 40, 22, 5);
         ctx.fillStyle = "#ffffff";
-        ctx.fillRect(14, 24, 12, 2);
+        ctx.fillRect(23, 40, 18, 3);
       }
 
-      // Blut bei Schaden / niedriger Gesundheit
+      // Blutdetails bei Schaden / wenig HP
       if (expr === "hurt") {
         ctx.fillStyle = "#cc111f";
-        ctx.fillRect(9, 16, 4, 8);
-        ctx.fillRect(27, 10, 4, 7);
-        ctx.fillStyle = "#ff4444";
-        ctx.fillRect(10, 17, 2, 4);
+        ctx.fillRect(14, 24, 6, 12);
+        ctx.fillRect(44, 15, 6, 11);
+        ctx.fillStyle = "#ff4d4d";
+        ctx.fillRect(15, 26, 3, 6);
+        ctx.fillRect(45, 17, 3, 5);
       } else if (expr === "low_hp" || isDead) {
-        ctx.fillStyle = "#b30f1c";
-        ctx.fillRect(8, 8, 5, 15);
-        ctx.fillRect(26, 9, 6, 16);
-        ctx.fillRect(14, 25, 5, 7);
-        ctx.fillStyle = "#ff2a3a";
-        ctx.fillRect(10, 9, 3, 6);
-        ctx.fillRect(28, 11, 3, 7);
+        ctx.fillStyle = "#a80c1a";
+        ctx.fillRect(13, 14, 7, 22);
+        ctx.fillRect(44, 14, 7, 24);
+        ctx.fillRect(23, 43, 8, 9);
+        ctx.fillStyle = "#ff2638";
+        ctx.fillRect(15, 16, 4, 9);
+        ctx.fillRect(46, 18, 4, 10);
       }
 
       return c;

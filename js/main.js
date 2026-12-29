@@ -307,6 +307,11 @@
         for (let i = 0; i < st.enemies.length; i++) {
           st.enemies[i].animTimer += dt;
         }
+        st.level.time += dt;
+        st.dynamicLights = st.level.staticLights.map(sl => ({
+          x: sl.x, y: sl.y, z: sl.z, radius: sl.radius, r: sl.r, g: sl.g, b: sl.b,
+          intensity: sl.intensity * (sl.pulseSpeed ? 0.78 + 0.22 * Math.sin(st.level.time * sl.pulseSpeed) : 1)
+        }));
       }
     }
 

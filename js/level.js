@@ -206,6 +206,33 @@ window.DukeLevel = (function () {
 
     const totalEnemies = enemies.length;
 
+    // Stationäre Raumlichter (können pulsieren oder an den Security-Alarm gekoppelt sein)
+    const staticLights = [
+      // Startbereich (Neo Alley): Magenta- & Cyan-Neonlicht
+      { x: 2.2, y: 18.2, z: 0.5, radius: 3.8, r: 255, g: 65, b: 175, intensity: 0.72, pulseSpeed: 2.2 },
+      { x: 5.2, y: 18.2, z: 0.5, radius: 3.6, r: 45, g: 215, b: 255, intensity: 0.65, pulseSpeed: 1.7 },
+      // Haupthalle: helle Deckenlampen über den Säulen & Mitte
+      { x: 5.5, y: 12.2, z: 0.85, radius: 5.2, r: 235, g: 245, b: 255, intensity: 0.72 },
+      { x: 4.0, y: 10.6, z: 0.6, radius: 3.8, r: 255, g: 195, b: 120, intensity: 0.52 },
+      { x: 8.0, y: 10.6, z: 0.6, radius: 3.8, r: 90, g: 220, b: 255, intensity: 0.55 },
+      // Vorhalle vor Blauer Tür: blaues Türlicht
+      { x: 6.5, y: 6.9, z: 0.55, radius: 3.2, r: 30, g: 175, b: 255, intensity: 0.78, pulseSpeed: 3.0 },
+      // Security-Bereich: pulsierende rote Alarmlichter (aktiv solange alarmActive!)
+      { x: 14.2, y: 12.0, z: 0.75, radius: 4.6, r: 255, g: 45, b: 45, intensity: 0.82, pulseSpeed: 5.2, alarmOnly: true },
+      { x: 20.2, y: 11.8, z: 0.75, radius: 4.8, r: 255, g: 45, b: 45, intensity: 0.85, pulseSpeed: 5.2, alarmOnly: true },
+      // Security-Bereich: helle Neutral-Beleuchtung sobald Alarm deaktiviert wurde!
+      { x: 14.5, y: 12.0, z: 0.85, radius: 5.0, r: 210, g: 235, b: 255, intensity: 0.72, alarmOffOnly: true },
+      { x: 20.0, y: 11.8, z: 0.85, radius: 5.2, r: 210, g: 235, b: 255, intensity: 0.75, alarmOffOnly: true },
+      // Blaue Keycard strahlt selbst ein verlockendes blaues Licht aus!
+      { x: 21.2, y: 11.8, z: 0.35, radius: 2.8, r: 0, g: 200, b: 255, intensity: 0.9, keycardGlow: true },
+      // Geheimraum (Secret Armory): warmes Goldlicht über der RPG
+      { x: 10.2, y: 18.8, z: 0.65, radius: 3.8, r: 255, g: 195, b: 70, intensity: 0.82, pulseSpeed: 2.6 },
+      // Boss- & Reactor-Raum: zwei grüne Reaktor-Lichter + grünes Exit-Licht
+      { x: 3.0, y: 2.5, z: 0.7, radius: 4.2, r: 45, g: 255, b: 115, intensity: 0.72, pulseSpeed: 2.2 },
+      { x: 10.0, y: 2.5, z: 0.7, radius: 4.2, r: 45, g: 255, b: 115, intensity: 0.72, pulseSpeed: 2.2 },
+      { x: 6.5, y: 1.6, z: 0.6, radius: 3.5, r: 60, g: 255, b: 130, intensity: 0.88, pulseSpeed: 3.4 }
+    ];
+
     return {
       name: "E1L1: TOXIC DEPOT",
       mapW: MAP_W,
@@ -215,6 +242,7 @@ window.DukeLevel = (function () {
       ceilMap,
       lightMap,
       doors,
+      staticLights,
       playerStart,
       enemies,
       objects,

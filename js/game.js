@@ -120,10 +120,13 @@ window.DukeGame = (function () {
         paused: false,
         gameOver: false,
         levelWon: false,
-        renderSprites: []
+        renderSprites: [],
+        renderParticles: [],
+        dynamicLights: []
       };
 
       rebuildRenderSprites();
+      rebuildDynamicLights();
       addMessage("GEGNER VOR DIR! [LMT / STRG] Schießen, [E] Benutzen", "#5ef2ff", 4.2);
       sayDuke("It's time to kick ass and chew bubble gum!");
       return state;
@@ -364,6 +367,7 @@ window.DukeGame = (function () {
       const o = target.obj;
       if (o.type === "toilet") {
         window.DukeAudio.playToilet();
+        o.flashTimer = 0.9;
         if (!o.used) {
           o.used = true;
           const before = p.hp;
@@ -381,6 +385,7 @@ window.DukeGame = (function () {
         }
       } else if (o.type === "jukebox") {
         window.DukeAudio.playJukebox();
+        o.boostTimer = 3.2;
         p.grinTimer = 1.5;
         addMessage("Duke-Rock läuft! (+5 HP Stimmung)", "#ff77cc", 2.5);
         p.hp = Math.min(100, p.hp + 5);
@@ -737,13 +742,18 @@ window.DukeGame = (function () {
     function explodeBarrel(barrel) {
       barrel.dead = true;
       triggerExplosion(barrel.x, barrel.y, 2.9, 95, false);
+      spawnBurst(barrel.x, barrel.y, "#ffbb22", 10);
+      spawnBurst(barrel.x, barrel.y, "#ff5500", 8);
+      spawnBurst(barrel.x, barrel.y, "#495057", 6);
       spawnGroundDecal(barrel.x, barrel.y, "scorch", 60);
     }
 
     function triggerExplosion(ex, ey, radius, maxDmg, damagePlayer) {
       window.DukeAudio.playExplosion();
       spawnExplosionVisual(ex, ey);
-      spawnBurst(ex, ey, "#ff7711", 14);
+      spawnBurst(ex, ey, "#ff9911", 12);
+      spawnBurst(ex, ey, "#ffe066", 8);
+      spawnBurst(ex, ey, "#5c636b", 6);
       spawnGroundDecal(ex, ey, "scorch", 60);
 
       const p = state.player;
@@ -826,19 +836,19 @@ window.DukeGame = (function () {
     function spawnBurst(x, y, color, count) {
       for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2;
-        const spd = 0.6 + Math.random() * 2.2;
+        const spd = 0.6 + Math.random() * 2.4;
         state.effects.push({
           kind: "particle",
           x,
           y,
           vx: Math.cos(a) * spd,
           vy: Math.sin(a) * spd,
-          z: 0.25 + Math.random() * 0.35,
-          vz: 0.5 + Math.random() * 1.2,
+          z: 0.25 + Math.random() * 0.42,
+          vz: 0.8 + Math.random() * 1.6,
           color,
-          size: 2 + Math.floor(Math.random() * 2),
-          life: 0.35 + Math.random() * 0.3,
-          maxLife: 0.65
+          size: 1 + Math.floor(Math.random() * 2),
+          life: 0.32 + Math.random() * 0.35,
+          maxLife: 0.68
         });
       }
     }
@@ -1164,6 +1174,12 @@ window.DukeGame = (function () {
           ef.vz -= 4.5 * dt;
         }
       }
+      // Kurze Lichtblitze an interaktiven Objekten abklingen lassen
+      for (let i = 0; i < state.objects.length; i++) {
+        const o = state.objects[i];
+        if (o.flashTimer > 0) o.flashTimer -= dt;
+        if (o.boostTimer > 0) o.boostTimer -= dt;
+      }
     }
 
     // ==================== SPIELER-BEWEGUNG ====================
@@ -1390,7 +1406,128 @@ window.DukeGame = (function () {
         }
       }
 
+      // 8. 3D-Partikel (Blut, Funken, Splitter)
+      const parts = [];
+      for (let i = 0; i < state.effects.length; i++) {
+        const ef = state.effects[i];
+        if (ef.kind === "particle") parts.push(ef);
+      }
+      state.renderParticles = parts;
       state.renderSprites = arr;
+      rebuildDynamicLights();
+    }
+
+    // ==================== DYNAMISCHE LICHTER SAMMELN ====================
+    function rebuildDynamicLights() {
+      const lights = [];
+      const lv = state.level;
+      const p = state.player;
+      const t = lv.time;
+
+      // 1. Stationäre Raumlichter (Neon, Deckenlampen, Security-Alarm, Keycard, Exit)
+      const statics = lv.staticLights || [];
+      for (let i = 0; i < statics.length; i++) {
+        const sl = statics[i];
+        if (sl.alarmOnly && !lv.alarmActive) continue;
+        if (sl.alarmOffOnly && lv.alarmActive) continue;
+        if (sl.keycardGlow) {
+          const kc = state.pickups.find(pk => pk.type === "blue_keycard");
+          if (!kc || kc.taken) continue;
+        }
+        let inten = sl.intensity;
+        if (sl.pulseSpeed) {
+          inten *= 0.78 + 0.22 * Math.sin(t * sl.pulseSpeed + i * 1.3);
+        }
+        lights.push({
+          x: sl.x,
+          y: sl.y,
+          z: sl.z,
+          radius: sl.radius,
+          r: sl.r,
+          g: sl.g,
+          b: sl.b,
+          intensity: inten
+        });
+      }
+
+      // 2. Mündungsfeuer des Spielers (dynamischer Lichtblitz direkt vor der Waffe!)
+      if (p.muzzleFlash > 0) {
+        const boost = Math.min(1.25, p.muzzleFlash * 8.5);
+        lights.push({
+          x: p.x + Math.cos(p.dir) * 0.55,
+          y: p.y + Math.sin(p.dir) * 0.55,
+          z: p.z,
+          radius: p.weapon === 1 ? 5.8 : 4.5,
+          r: 255,
+          g: 185,
+          b: 75,
+          intensity: boost
+        });
+      }
+
+      // 3. Aktive Explosionen (gewaltiges Feuerlicht!)
+      for (let i = 0; i < state.effects.length; i++) {
+        const ef = state.effects[i];
+        if (ef.kind === "explosion") {
+          const k = Math.max(0.2, ef.life / ef.maxLife);
+          lights.push({
+            x: ef.x,
+            y: ef.y,
+            z: 0.4,
+            radius: 6.8,
+            r: 255,
+            g: 145,
+            b: 35,
+            intensity: k * 1.35
+          });
+        }
+      }
+
+      // 4. Fliegende Projektile als dynamische bewegliche Lichtquellen!
+      for (let i = 0; i < state.projectiles.length; i++) {
+        const pr = state.projectiles[i];
+        if (pr.type === "rocket") {
+          lights.push({ x: pr.x, y: pr.y, z: pr.z, radius: 3.4, r: 255, g: 130, b: 35, intensity: 0.95 });
+        } else if (pr.type === "octaball") {
+          lights.push({ x: pr.x, y: pr.y, z: pr.z, radius: 3.8, r: 30, g: 235, b: 255, intensity: 1.0 });
+        } else {
+          lights.push({ x: pr.x, y: pr.y, z: pr.z, radius: 2.9, r: 255, g: 80, b: 30, intensity: 0.9 });
+        }
+      }
+
+      // 5. Gegner-Mündungsfeuer beim Schießen
+      for (let i = 0; i < state.enemies.length; i++) {
+        const e = state.enemies[i];
+        if (e.dead || e.attackFlash <= 0) continue;
+        if (e.type === "pigcop") {
+          lights.push({ x: e.x, y: e.y, z: 0.55, radius: 3.4, r: 255, g: 170, b: 60, intensity: 1.0 });
+        } else if (e.type === "boss") {
+          lights.push({ x: e.x, y: e.y, z: 0.5, radius: 4.2, r: 0, g: 240, b: 255, intensity: 1.1 });
+        } else {
+          lights.push({ x: e.x, y: e.y, z: 0.5, radius: 2.8, r: 255, g: 95, b: 35, intensity: 0.85 });
+        }
+      }
+
+      // 6. Interaktive Objekte (Jukebox, Konsolen, Exit, Toiletten-Spülblitz)
+      for (let i = 0; i < state.objects.length; i++) {
+        const o = state.objects[i];
+        if (o.dead) continue;
+        if (o.type === "jukebox") {
+          const beat = 0.5 + 0.5 * Math.sin(t * (o.boostTimer > 0 ? 14 : 4.5));
+          const boost = o.boostTimer > 0 ? 1.15 : 0.72;
+          lights.push({ x: o.x, y: o.y, z: 0.45, radius: o.boostTimer > 0 ? 4.2 : 3.0, r: 255, g: 70 + beat * 60, b: 185, intensity: boost });
+        } else if (o.type === "console") {
+          if (o.active) {
+            lights.push({ x: o.x, y: o.y, z: 0.55, radius: 3.2, r: 45, g: 255, b: 120, intensity: 0.85 });
+          } else {
+            lights.push({ x: o.x, y: o.y, z: 0.55, radius: 2.4, r: 255, g: 50, b: 50, intensity: 0.65 });
+          }
+        } else if (o.type === "toilet" && o.flashTimer > 0) {
+          lights.push({ x: o.x, y: o.y, z: 0.45, radius: 3.2, r: 130, g: 215, b: 255, intensity: Math.min(1.1, o.flashTimer * 1.4) });
+        }
+      }
+
+      state.dynamicLights = lights;
     }
 
     // ==================== HAUPT-UPDATE ====================
