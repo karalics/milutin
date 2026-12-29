@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DUKE 3D — TOXIC DEPOT (Browser Edition)</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="game-canvas" width="640" height="360"></canvas>
+
+    <!-- Titelbildschirm -->
+    <div id="menu-overlay" class="overlay">
+      <div class="menu-box title-box">
+        <div class="title-badge">BUILD-ENGINE TRIBUTE • EPISODE 1 • LEVEL 1</div>
+        <h1 class="game-title">DUKE<span>3D</span></h1>
+        <h2 class="game-subtitle">TOXIC DEPOT</h2>
+        <p class="duke-quote">"It's time to kick ass and chew bubble gum... and I'm all outta gum."</p>
+
+        <div class="menu-actions">
+          <button id="btn-start" class="btn-primary">LEVEL STARTEN</button>
+          <button id="btn-sound-toggle" class="btn-secondary">SOUND: AN</button>
+          <button id="btn-crt-toggle" class="btn-secondary">CRT-LOOK: AN</button>
+        </div>
+
+        <div class="controls-grid">
+          <div class="ctrl-item"><span class="key">W A S D</span> Bewegen</div>
+          <div class="ctrl-item"><span class="key">MAUS</span> Umsehen &amp; Zielen (Hoch/Runter)</div>
+          <div class="ctrl-item"><span class="key">LMT / STRG</span> Schießen</div>
+          <div class="ctrl-item"><span class="key">E</span> Benutzen / Tür / Schalter / Klo</div>
+          <div class="ctrl-item"><span class="key">1 2 3 / RAD</span> Waffen (Pistole, Shotgun, RPG)</div>
+          <div class="ctrl-item"><span class="key">F</span> Mighty Boot Tritt</div>
+          <div class="ctrl-item"><span class="key">SPACE / C</span> Springen / Ducken</div>
+          <div class="ctrl-item"><span class="key">SHIFT</span> Sprinten</div>
+          <div class="ctrl-item"><span class="key">M / TAB</span> Automap (Karte)</div>
+          <div class="ctrl-item"><span class="key">ESC / P</span> Pause</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause-Bildschirm -->
+    <div id="pause-overlay" class="overlay hidden">
+      <div class="menu-box">
+        <h2 class="screen-heading">PAUSE</h2>
+        <p class="screen-sub">Drücke <span class="key">ESC</span> oder klicke unten, um weiterzuspielen.</p>
+        <div class="menu-actions">
+          <button id="btn-resume" class="btn-primary">WEITERSPIELEN</button>
+          <button id="btn-restart-pause" class="btn-secondary">LEVEL NEU STARTEN</button>
+          <button id="btn-menu-pause" class="btn-secondary">HAUPTMENÜ</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over -->
+    <div id="gameover-overlay" class="overlay hidden">
+      <div class="menu-box gameover-box">
+        <h2 class="screen-heading danger">DUKE IST GEFALLEN</h2>
+        <p id="gameover-quote" class="duke-quote">"My boot...!"</p>
+        <div class="menu-actions">
+          <button id="btn-retry" class="btn-primary">NOCHMAL VERSUCHEN</button>
+          <button id="btn-menu-over" class="btn-secondary">HAUPTMENÜ</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Level Geschafft -->
+    <div id="win-overlay" class="overlay hidden">
+      <div class="menu-box win-box">
+        <div class="title-badge">E1L1 ABGESCHLOSSEN</div>
+        <h2 class="screen-heading victory">HAIL TO THE KING, BABY!</h2>
+        <p class="screen-sub">Toxic Depot gesäubert. Alien-Bedrohung neutralisiert.</p>
+        <div id="stats-grid" class="stats-grid"></div>
+        <div class="menu-actions">
+          <button id="btn-play-again" class="btn-primary">LEVEL NOCHMAL SPIELEN</button>
+          <button id="btn-menu-win" class="btn-secondary">HAUPTMENÜ</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Klick-zum-Fangen Hinweis falls Pointer Lock verloren -->
+    <div id="click-hint" class="click-hint hidden">
+      Klicken um Maussteuerung zu aktivieren
+    </div>
+  </div>
+
+  <script src="js/textures.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/level.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
