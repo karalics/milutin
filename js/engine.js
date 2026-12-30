@@ -1,7 +1,7 @@
-// Hochwertige 2.5D Raycasting-Engine im Build-Engine / Sector 3D Stil
+// Hochwertige 2.5D Raycasting-Engine im Build-Engine / Milutin 3D Stil
 // Optimierte Software-Raycasting-Engine: Static-Light-Cache, überdruckfreies Floor/Ceiling-Casting,
 // Zero-GC-Pixel-Loop und dynamische Auto-Resolution (320x144 bis 640x288 auf 640x360 Canvas)
-window.SectorEngine = (function () {
+window.MilutinEngine = (function () {
   const VIEW_W = 640;
   const VIEW_H = 288;
   const HUD_H = 72;
@@ -399,7 +399,7 @@ window.SectorEngine = (function () {
     }
 
     // Einmal pro Frame (für alle Zellen): Sektor-Farbstimmung levelabhängig ohne Allokationen!
-    function updateSectorTintGrid(level) {
+    function updateMilutinTintGrid(level) {
       const mapW = level.mapW;
       const mapH = level.mapH;
       const alarm = level.alarmActive;
@@ -1371,7 +1371,7 @@ window.SectorEngine = (function () {
 
       // 1. Level-Cache & Sektor-Farben aktualisieren
       ensureLevelCache(level);
-      updateSectorTintGrid(level);
+      updateMilutinTintGrid(level);
 
       // 2. 1D-DDA Wand-Raycasting (füllt zBuffer + wallTop/wallBot zum Überspringen verdeckter Pixel!)
       castWalls(level, player, dirX, dirY, planeX, planeY, horizon);
@@ -1727,12 +1727,12 @@ window.SectorEngine = (function () {
       ctx.lineWidth = 2;
       ctx.strokeRect(faceBoxX - 1, y0 + 4, 76, 64);
 
-      const faceCanvas = pickSectorFace(p);
+      const faceCanvas = pickMilutinFace(p);
       ctx.drawImage(faceCanvas, faceBoxX + 3, y0 + 12, 70, 56);
       ctx.font = "bold 9px 'Courier New', monospace";
       ctx.fillStyle = "#ffbe33";
       ctx.textAlign = "center";
-      ctx.fillText("SECTOR", VIEW_W * 0.5, y0 + 11);
+      ctx.fillText("MILUTIN", VIEW_W * 0.5, y0 + 11);
 
       const rx = VIEW_W * 0.5 + 46;
       ctx.fillStyle = "#151214";
@@ -1820,7 +1820,7 @@ window.SectorEngine = (function () {
       ctx.fillText(`${lvlCode} • KILLS ${state.level.stats.kills}/${state.level.stats.totalKills}`, VIEW_W - 12, y0 + 54);
     }
 
-    function pickSectorFace(p) {
+    function pickMilutinFace(p) {
       if (p.dead) return tex.faces.dead;
       if (p.grinTimer > 0) return tex.faces.grin;
       if (p.hurtFaceTimer > 0) return p.hp <= 25 ? tex.faces.low_hp : tex.faces.hurt;
@@ -1866,14 +1866,14 @@ window.SectorEngine = (function () {
         promptTopY = VIEW_H - 8;
       }
 
-      if (state.sectorLineTimer > 0 && state.sectorLine) {
-        const alpha = Math.min(1, state.sectorLineTimer * 2);
+      if (state.milutinLineTimer > 0 && state.milutinLine) {
+        const alpha = Math.min(1, state.milutinLineTimer * 2);
         const by = Math.max(36, promptTopY - 28);
         ctx.save();
         ctx.globalAlpha = alpha;
         ctx.font = "bold 14px 'Courier New', monospace";
         ctx.textAlign = "center";
-        const text = `"${state.sectorLine}"`;
+        const text = `"${state.milutinLine}"`;
         const tw = ctx.measureText(text).width + 28;
         ctx.fillStyle = "rgba(20, 10, 4, 0.88)";
         ctx.fillRect(VIEW_W * 0.5 - tw * 0.5, by, tw, 23);

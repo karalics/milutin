@@ -134,7 +134,7 @@ html, body {
   text-shadow: 2px 2px 0 #000;
 }
 
-.sector-quote {
+.milutin-quote {
   font-size: clamp(10px, 1.35vw, 13px);
   font-style: italic;
   color: #ffd37a;

@@ -1,7 +1,7 @@
-// Level-Definitionen für SECTOR 3D Browser Edition:
+// Level-Definitionen für MILUTIN 3D Browser Edition:
 // - E1L1: TOXIC DEPOT (26x26, 12 Gegner, 3 Secrets)
 // - E1L2: ALIEN REACTOR (34x32, 20 Gegner, 4 Secrets, Blaue & Rote Keycard)
-window.SectorLevel = (function () {
+window.MilutinLevel = (function () {
   const LEVEL_CATALOG = [
     { id: 1, code: "E1L1", title: "TOXIC DEPOT", size: "26×26", desc: "Industrie-Depot & Reaktor-Boss" },
     { id: 2, code: "E1L2", title: "ALIEN REACTOR", size: "34×32", desc: "Große Turbinenhalle, Dual-Keycard & Alien-Dom" }
@@ -459,7 +459,7 @@ window.SectorLevel = (function () {
 
     // 49 Objekte & interaktive Dinge
     const objects = [
-      // Start-Ladedock (inkl. Sector-3D-Klo, Jukebox, Generator, Fässern)
+      // Start-Ladedock (inkl. Milutin-3D-Klo, Jukebox, Generator, Fässern)
       { type: "toilet", x: 1.8, y: 26.2, interactable: true, used: false },
       { type: "jukebox", x: 8.2, y: 28.4, interactable: true, used: false },
       { type: "crate", x: 2.0, y: 27.8, hp: 20, drop: "shells" },

@@ -1,7 +1,7 @@
 // Hochwertige prozedurale 90er-Jahre-VGA-Pixel-Art-Texturen (256x256),
 // hochaufgelöste, detaillierte Sprites (256x256 mit Kontur, Verläufen & Kurven),
-// First-Person-Waffen (420x245) & Sector-HUD-Porträt (80x64)
-window.SectorTextures = (function () {
+// First-Person-Waffen (420x245) & Milutin-HUD-Porträt (80x64)
+window.MilutinTextures = (function () {
   const TEX_SIZE = 256;
   const SPRITE_SIZE = 256;
   const WEAPON_W = 256;
@@ -598,7 +598,7 @@ window.SectorTextures = (function () {
       walls[5] = buf;
     }
 
-    // 6: Neo-Ziegelmauer (Sector-3D-Stil mit leuchtender Magenta-Neonröhre!)
+    // 6: Neo-Ziegelmauer (Milutin-3D-Stil mit leuchtender Magenta-Neonröhre!)
     {
       const c = makeCanvas(S, S);
       const ctx = makeCtx(c);
@@ -1385,7 +1385,7 @@ window.SectorTextures = (function () {
       dead: buildSpriteCanvas((ctx) => drawTrooper(ctx, "dead"))
     };
 
-    // --- PIG COP (Sector-3D-Klassiker: gerundeter Schweinekopf, Schnauze, Uniformfalten & Shotgun) ---
+    // --- PIG COP (Milutin-3D-Klassiker: gerundeter Schweinekopf, Schnauze, Uniformfalten & Shotgun) ---
     function drawPigCop(ctx, pose) {
       if (pose === "dead") {
         ellipseFill(ctx, 128, 224, 102, 18, 0, "rgba(0,0,0,0.42)");
@@ -2351,7 +2351,7 @@ window.SectorTextures = (function () {
 
     sp.armor = buildSpriteCanvas((ctx) => {
       ellipseFill(ctx, 128, 224, 84, 14, 0, "rgba(0,0,0,0.38)");
-      // Sector-3D Tactical Body Armor mit Metallschattierung & Kontur
+      // Milutin-3D Tactical Body Armor mit Metallschattierung & Kontur
       const armorG = makeLinGrad(ctx, 42, 70, 214, 216, ["#54d69c", "#1f8058", "#0f4d34"]);
       // Schulterpanzer
       roundRectFill(ctx, 36, 76, 54, 68, 12, armorG);
@@ -2947,7 +2947,7 @@ window.SectorTextures = (function () {
       ellipseFill(ctx, 128, 128, 22, 22, 0, "#ffffff");
     }, false);
 
-    // 9. NEU: Ausgeworfene Messing-Patronenhülse (Sector-3D-Detail!)
+    // 9. NEU: Ausgeworfene Messing-Patronenhülse (Milutin-3D-Detail!)
     sp.shell_casing = buildSpriteCanvas((ctx) => {
       // Leichter Bodenschatten
       ellipseFill(ctx, 128, 206, 74, 18, 0, "rgba(0,0,0,0.4)");
@@ -2979,7 +2979,7 @@ window.SectorTextures = (function () {
     const W = WEAPON_W; // 256
     const H = WEAPON_H; // 256
 
-    // Organisch geformter, muskulöser Sector-Unterarm mit mehrstufiger Hautschattierung
+    // Organisch geformter, muskulöser Milutin-Unterarm mit mehrstufiger Hautschattierung
     function drawMuscularArm(ctx, x, y, w, h, mirror) {
       const skinG = makeLinGrad(ctx, x, y, x + w, y, mirror
         ? [[0, "#8c5134"], [0.28, "#bd7b56"], [0.58, "#e8ad86"], [0.85, "#c98862"], [1, "#6e3c24"]]
@@ -2994,8 +2994,8 @@ window.SectorTextures = (function () {
       roundRectFill(ctx, shX, y + 12, 6, h - 18, 3, "rgba(92,48,26,0.45)");
     }
 
-    // Sectors ikonische Faust mit Fingern, die den Waffengriff umschließt
-    function drawSectorHand(ctx, cx, cy, w, h, mirror) {
+    // Milutins ikonische Faust mit Fingern, die den Waffengriff umschließt
+    function drawMilutinHand(ctx, cx, cy, w, h, mirror) {
       const skinG = makeLinGrad(ctx, cx - w * 0.5, cy, cx + w * 0.5, cy, mirror
         ? ["#8a4f32", "#c4825c", "#ebb18b", "#b5724e"]
         : ["#b5724e", "#ebb18b", "#c4825c", "#8a4f32"]
@@ -3015,8 +3015,8 @@ window.SectorTextures = (function () {
       roundRectFill(ctx, tx, cy - 8, w * 0.34, 18, 5, "#e8ad86");
     }
 
-    // Sectors rotes Lederarmband mit Steppnaht, Lichtkante & Goldschnalle
-    function drawSectorWristband(ctx, x, y, w, h) {
+    // Milutins rotes Lederarmband mit Steppnaht, Lichtkante & Goldschnalle
+    function drawMilutinWristband(ctx, x, y, w, h) {
       roundRectFill(ctx, x - 1, y - 1, w + 2, h + 2, 4, "#450808");
       roundRectFill(ctx, x, y, w, h, 3, makeLinGrad(ctx, x, y, x, y + h, ["#eb3030", "#b51818", "#750c0c"]));
       r(ctx, x + 3, y + 3, w - 6, 3, "#ff6b6b");
@@ -3086,9 +3086,9 @@ window.SectorTextures = (function () {
 
     // 1. M1911 PISTOLE (256x256 — perspektivischer Gunmetal-Schlitten, Holzgriff, Visier & Blitz)
     function drawPistol(ctx, firing) {
-      // Rechter muskulöser Arm + rotes Sector-Armband
+      // Rechter muskulöser Arm + rotes Milutin-Armband
       drawMuscularArm(ctx, 148, 172, 72, 84, false);
-      drawSectorWristband(ctx, 142, 196, 82, 24);
+      drawMilutinWristband(ctx, 142, 196, 82, 24);
 
       if (firing) {
         // Schlitten nach hinten gestoßen (Rückstoß!)
@@ -3113,7 +3113,7 @@ window.SectorTextures = (function () {
         // Holzgriff & Hand
         roundRectFill(ctx, 104, 176, 48, 56, 6, makeLinGrad(ctx, 104, 176, 152, 232, ["#242733", "#12141c"]));
         drawWoodGrain(ctx, 110, 186, 34, 42, "#5c2e14", "#33180a", "#8f4e26", 401);
-        drawSectorHand(ctx, 134, 184, 52, 54, false);
+        drawMilutinHand(ctx, 134, 184, 52, 54, false);
 
         // Gewaltiges gezacktes Mündungsfeuer direkt über dem Lauf!
         drawMuzzleFlash(ctx, 128, 86, 54, 105);
@@ -3149,21 +3149,21 @@ window.SectorTextures = (function () {
           r(ctx, 104, gy, 10, 2.5, "#0e1017");
         }
 
-        // Hahn & gemaserter Holzgriff + Sectors Hand
+        // Hahn & gemaserter Holzgriff + Milutins Hand
         roundRectFill(ctx, 116, 180, 24, 12, 3, makeLinGrad(ctx, 116, 180, 140, 192, ["#707d96", "#1b1f2b"]));
         roundRectFill(ctx, 102, 188, 52, 62, 6, makeLinGrad(ctx, 102, 188, 154, 250, ["#202430", "#101218"]));
         drawWoodGrain(ctx, 108, 196, 38, 50, "#663417", "#361a0a", "#99582e", 402);
-        drawSectorHand(ctx, 136, 194, 52, 56, false);
+        drawMilutinHand(ctx, 136, 194, 52, 56, false);
       }
     }
 
     // 2. DOPPELROHR-SHOTGUN (256x256 — perspektivische Doppelläufe, Walnussholz, Pump-Anim & Blitz)
     function drawShotgun(ctx, mode) {
-      // Beide muskulösen Arme + rote Sector-Armbänder
+      // Beide muskulösen Arme + rote Milutin-Armbänder
       drawMuscularArm(ctx, 24, 178, 56, 78, false);
       drawMuscularArm(ctx, 176, 178, 56, 78, true);
-      drawSectorWristband(ctx, 26, 198, 52, 22);
-      drawSectorWristband(ctx, 178, 198, 52, 22);
+      drawMilutinWristband(ctx, 26, 198, 52, 22);
+      drawMilutinWristband(ctx, 178, 198, 52, 22);
 
       const kickY = mode === "fire" ? -20 : mode === "pump" ? 4 : 0;
       const pumpOff = mode === "pump" ? 15 : 0;
@@ -3181,9 +3181,9 @@ window.SectorTextures = (function () {
         hGradFill(ctx, 144, 165 + kickY, 12, 5, ["#b88a1e", "#ffe680"]);
       }
 
-      // Sectors linke Hand am Vorderschaft, rechte Hand am Pistolengriff
-      drawSectorHand(ctx, 62, 166 + kickY + pumpOff, 46, 42, false);
-      drawSectorHand(ctx, 194, 196 + kickY, 46, 52, true);
+      // Milutins linke Hand am Vorderschaft, rechte Hand am Pistolengriff
+      drawMilutinHand(ctx, 62, 166 + kickY + pumpOff, 46, 42, false);
+      drawMilutinHand(ctx, 194, 196 + kickY, 46, 52, true);
 
       // Geriffelter Walnussholz-Vorderschaft (verschiebt sich beim Pumpen!)
       roundRectFill(ctx, 82, 132 + kickY + pumpOff, 92, 32, 6, "#3b1e0b");
@@ -3233,11 +3233,11 @@ window.SectorTextures = (function () {
     // 3. RPG RAKETENWERFER (256x256 — olivgrüner Panzerabwehr-Lauf, Zielfernrohr, Warnband & Blitz)
     function drawRPG(ctx, firing) {
       const kickY = firing ? -22 : 0;
-      // Beide Arme & Sector-Armbänder halten den schweren Lauf
+      // Beide Arme & Milutin-Armbänder halten den schweren Lauf
       drawMuscularArm(ctx, 22, 178, 56, 78, false);
       drawMuscularArm(ctx, 178, 178, 56, 78, true);
-      drawSectorWristband(ctx, 38, 198, 52, 22);
-      drawSectorWristband(ctx, 166, 198, 52, 22);
+      drawMilutinWristband(ctx, 38, 198, 52, 22);
+      drawMilutinWristband(ctx, 166, 198, 52, 22);
 
       // Perspektivisch zulaufender olivgrüner Lauf
       const tubePts = [[92, 108 + kickY], [164, 108 + kickY], [182, 256], [74, 256]];
@@ -3280,8 +3280,8 @@ window.SectorTextures = (function () {
       ellipseFill(ctx, 124, 91 + kickY, 5, 2.5, -0.25, "#ffffff");
 
       // Hände an den Seiten des Laufs
-      drawSectorHand(ctx, 76, 182 + kickY, 40, 46, false);
-      drawSectorHand(ctx, 180, 182 + kickY, 40, 46, true);
+      drawMilutinHand(ctx, 76, 182 + kickY, 40, 46, false);
+      drawMilutinHand(ctx, 180, 182 + kickY, 40, 46, true);
 
       if (firing) {
         // Gewaltiger Raketen-Abschussblitz + Druckwelle
@@ -3290,7 +3290,7 @@ window.SectorTextures = (function () {
       }
     }
 
-    // 4. MIGHTY BOOT TRITT (256x256 — Sector-3D-Kampfstiefel mit Stollensohle, Schnürsenkeln & Socken!)
+    // 4. MIGHTY BOOT TRITT (256x256 — Milutin-3D-Kampfstiefel mit Stollensohle, Schnürsenkeln & Socken!)
     function drawBoot(ctx) {
       // Muskel-Unterschenkel dynamisch von unten
       drawMuscularArm(ctx, 68, 186, 120, 70, false);
@@ -3360,8 +3360,8 @@ window.SectorTextures = (function () {
     };
   }
 
-  // ==================== SECTOR-GESICHT IM HUD (80x64 — SCHÄRFER & NATÜRLICHE PROPORTIONEN!) ====================
-  function buildSectorFaces() {
+  // ==================== MILUTIN-GESICHT IM HUD (80x64 — SCHÄRFER & NATÜRLICHE PROPORTIONEN!) ====================
+  function buildMilutinFaces() {
     const W = FACE_W; // 80
     const H = FACE_H; // 64
     const faces = {};
@@ -3385,7 +3385,7 @@ window.SectorTextures = (function () {
       r(ctx, 31, 51, 18, 13, "#8a5237");
       r(ctx, 27, 49, 8, 15, isDead ? "#b07e66" : "#e8ab86");
 
-      // Markantes Sector-Gesicht (Wangenknochen, Kiefer, gespaltenes Kinn)
+      // Markantes Milutin-Gesicht (Wangenknochen, Kiefer, gespaltenes Kinn)
       r(ctx, 18, 14, 44, 36, isDead ? "#a6775e" : "#e6a680");
       r(ctx, 23, 48, 34, 10, isDead ? "#a6775e" : "#e6a680");
       r(ctx, 18, 17, 8, 32, isDead ? "#855c48" : "#bf7d58");
@@ -3394,12 +3394,12 @@ window.SectorTextures = (function () {
       // Wangen-Highlights
       r(ctx, 26, 29, 11, 8, isDead ? "#b88a72" : "#f7be9b");
       r(ctx, 43, 29, 11, 8, isDead ? "#b88a72" : "#f7be9b");
-      // Klassisches gespaltenes Sector-Kinn
+      // Klassisches gespaltenes Milutin-Kinn
       r(ctx, 36, 51, 8, 5, "#8f5438");
       r(ctx, 28, 49, 7, 4, "#f7be9b");
       r(ctx, 45, 49, 7, 4, "#f7be9b");
 
-      // Ikonischer blondierter Sector Flat-Top mit Strähnen
+      // Ikonischer blondierter Milutin Flat-Top mit Strähnen
       r(ctx, 15, 5, 50, 13, isDead ? "#8f7b38" : "#e3b83e");
       r(ctx, 19, 2, 42, 7, isDead ? "#b59f54" : "#ffe275");
       r(ctx, 22, 3, 36, 6, isDead ? "#c7b266" : "#fff099");
@@ -3415,7 +3415,7 @@ window.SectorTextures = (function () {
       if (expr === "right") eyeShift = 5;
 
       if (isDead) {
-        // Coole schwarze Sector-Sonnenbrille bei K.O.!
+        // Coole schwarze Milutin-Sonnenbrille bei K.O.!
         r(ctx, 20, 22, 18, 12, "#0f0f12");
         r(ctx, 42, 22, 18, 12, "#0f0f12");
         r(ctx, 36, 24, 8, 4, "#0f0f12");
@@ -3461,7 +3461,7 @@ window.SectorTextures = (function () {
       } else if (isDead) {
         r(ctx, 29, 45, 22, 4, "#3b0d12");
       } else {
-        // Selbstbewusstes Sector-Lächeln
+        // Selbstbewusstes Milutin-Lächeln
         r(ctx, 26, 43, 28, 5, "#7a3626");
         r(ctx, 28, 43, 24, 3, "#ffffff");
       }
@@ -3498,7 +3498,7 @@ window.SectorTextures = (function () {
       floors: buildFloorCeilTextures(),
       sprites: buildSprites(),
       weapons: buildWeapons(),
-      faces: buildSectorFaces()
+      faces: buildMilutinFaces()
     };
     return cached;
   }

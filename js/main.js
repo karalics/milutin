@@ -2,8 +2,8 @@
 (function () {
   const canvas = document.getElementById("game-canvas");
   const container = document.getElementById("game-container");
-  const tex = window.SectorTextures.init();
-  const renderer = window.SectorEngine.createRenderer(canvas, tex);
+  const tex = window.MilutinTextures.init();
+  const renderer = window.MilutinEngine.createRenderer(canvas, tex);
 
   // Overlays & Buttons
   const menuOverlay = document.getElementById("menu-overlay");
@@ -84,12 +84,12 @@
     input.mouseDeltaY = 0;
   }
 
-  const game = window.SectorGame.createGame({
+  const game = window.MilutinGame.createGame({
     onGameOver() {
       mode = "gameover";
       releasePointerLock();
       resetInput();
-      window.SectorAudio.setMusicTrack("none");
+      window.MilutinAudio.setMusicTrack("none");
       const lines = [
         '"My boot...!"',
         '"Damn... not like this!"',
@@ -103,7 +103,7 @@
       mode = "win";
       releasePointerLock();
       resetInput();
-      window.SectorAudio.setMusicTrack("none");
+      window.MilutinAudio.setMusicTrack("none");
       const lvl = levelMeta || { id: activeLevelId, code: activeLevelId === 2 ? "E1L2" : "E1L1", title: activeLevelId === 2 ? "ALIEN REACTOR" : "TOXIC DEPOT", nextLevelId: activeLevelId === 1 ? 2 : null };
       activeLevelId = lvl.id;
       pendingNextLevelId = lvl.nextLevelId;
@@ -177,7 +177,7 @@
 
   // ==================== LEVEL-AUSWAHL & MODI ====================
   function syncLevelSelectorUI() {
-    const lvls = (window.SectorLevel && window.SectorLevel.LEVEL_CATALOG) || [];
+    const lvls = (window.MilutinLevel && window.MilutinLevel.LEVEL_CATALOG) || [];
     const meta = lvls.find((l) => l.id === selectedLevelId) || lvls[0] || { id: 1, code: "E1L1", title: "TOXIC DEPOT", size: "26×26" };
     if (menuBadge) menuBadge.textContent = `BUILD-ENGINE TRIBUTE • ${meta.code} • ${meta.size}`;
     if (menuSubtitle) menuSubtitle.textContent = meta.title;
@@ -187,8 +187,8 @@
   }
 
   function selectMenuLevel(lvlId) {
-    window.SectorAudio.ensureContext(true);
-    window.SectorAudio.playUiClick();
+    window.MilutinAudio.ensureContext(true);
+    window.MilutinAudio.playUiClick();
     selectedLevelId = lvlId === 2 ? 2 : 1;
     syncLevelSelectorUI();
     if (mode === "menu") {
@@ -198,8 +198,8 @@
   }
 
   function startNewGame(levelId, carryOver) {
-    window.SectorAudio.ensureContext(true);
-    window.SectorAudio.playUiClick();
+    window.MilutinAudio.ensureContext(true);
+    window.MilutinAudio.playUiClick();
     const targetId = levelId || selectedLevelId || 1;
     activeLevelId = targetId;
     selectedLevelId = targetId;
@@ -214,9 +214,9 @@
       pauseLevelInfo.textContent = `${st.level.name} • Drücke ESC zum Fortsetzen.`;
     }
     mode = "playing";
-    window.SectorAudio.setMusicPaused(false);
-    window.SectorAudio.setCombatIntensity(0.25, false);
-    window.SectorAudio.setMusicTrack("gameplay");
+    window.MilutinAudio.setMusicPaused(false);
+    window.MilutinAudio.setCombatIntensity(0.25, false);
+    window.MilutinAudio.setMusicTrack("gameplay");
     resetInput();
     requestPointerLock();
   }
@@ -235,8 +235,8 @@
     mode = "paused";
     const st = game.getState();
     if (st) st.paused = true;
-    window.SectorAudio.playUiClick();
-    window.SectorAudio.setMusicPaused(true);
+    window.MilutinAudio.playUiClick();
+    window.MilutinAudio.setMusicPaused(true);
     releasePointerLock();
     resetInput();
     clickHint.classList.add("hidden");
@@ -245,20 +245,20 @@
 
   function resumeGame() {
     if (mode !== "paused") return;
-    window.SectorAudio.ensureContext(true);
-    window.SectorAudio.playUiClick();
+    window.MilutinAudio.ensureContext(true);
+    window.MilutinAudio.playUiClick();
     pauseOverlay.classList.add("hidden");
     const st = game.getState();
     if (st) st.paused = false;
     mode = "playing";
-    window.SectorAudio.setMusicPaused(false);
+    window.MilutinAudio.setMusicPaused(false);
     resetInput();
     requestPointerLock();
   }
 
   function returnToMenu() {
-    window.SectorAudio.ensureContext(true);
-    window.SectorAudio.playUiClick();
+    window.MilutinAudio.ensureContext(true);
+    window.MilutinAudio.playUiClick();
     mode = "menu";
     releasePointerLock();
     resetInput();
@@ -267,14 +267,14 @@
     gameoverOverlay.classList.add("hidden");
     winOverlay.classList.add("hidden");
     menuOverlay.classList.remove("hidden");
-    window.SectorAudio.setMusicPaused(false);
-    window.SectorAudio.setMusicTrack("menu");
+    window.MilutinAudio.setMusicPaused(false);
+    window.MilutinAudio.setMusicTrack("menu");
     setupMenuPreview();
   }
 
   function syncAudioButtons() {
-    const sOn = window.SectorAudio.isEnabled();
-    const mOn = window.SectorAudio.isMusicEnabled();
+    const sOn = window.MilutinAudio.isEnabled();
+    const mOn = window.MilutinAudio.isMusicEnabled();
     const sTxt = sOn ? "SOUND: AN" : "SOUND: AUS";
     const mTxt = mOn ? "MUSIK: AN" : "MUSIK: AUS";
     if (btnSoundToggle) btnSoundToggle.textContent = sTxt;
@@ -284,27 +284,27 @@
   }
 
   function handleToggleSound() {
-    const next = !window.SectorAudio.isEnabled();
-    window.SectorAudio.setEnabled(next);
+    const next = !window.MilutinAudio.isEnabled();
+    window.MilutinAudio.setEnabled(next);
     if (next) {
-      window.SectorAudio.ensureContext(true);
-      window.SectorAudio.playUiClick();
-      window.SectorAudio.setMusicPaused(mode === "paused");
-      if (mode === "menu") window.SectorAudio.setMusicTrack("menu");
-      else if (mode === "playing" || mode === "paused") window.SectorAudio.setMusicTrack("gameplay");
+      window.MilutinAudio.ensureContext(true);
+      window.MilutinAudio.playUiClick();
+      window.MilutinAudio.setMusicPaused(mode === "paused");
+      if (mode === "menu") window.MilutinAudio.setMusicTrack("menu");
+      else if (mode === "playing" || mode === "paused") window.MilutinAudio.setMusicTrack("gameplay");
     }
     syncAudioButtons();
   }
 
   function handleToggleMusic() {
-    window.SectorAudio.ensureContext(true);
-    window.SectorAudio.playUiClick();
-    const next = !window.SectorAudio.isMusicEnabled();
-    window.SectorAudio.setMusicEnabled(next);
-    if (next && window.SectorAudio.isEnabled()) {
-      window.SectorAudio.setMusicPaused(mode === "paused");
-      if (mode === "menu") window.SectorAudio.setMusicTrack("menu");
-      else if (mode === "playing" || mode === "paused") window.SectorAudio.setMusicTrack("gameplay");
+    window.MilutinAudio.ensureContext(true);
+    window.MilutinAudio.playUiClick();
+    const next = !window.MilutinAudio.isMusicEnabled();
+    window.MilutinAudio.setMusicEnabled(next);
+    if (next && window.MilutinAudio.isEnabled()) {
+      window.MilutinAudio.setMusicPaused(mode === "paused");
+      if (mode === "menu") window.MilutinAudio.setMusicTrack("menu");
+      else if (mode === "playing" || mode === "paused") window.MilutinAudio.setMusicTrack("gameplay");
     }
     syncAudioButtons();
   }
@@ -327,9 +327,9 @@
   if (btnMusicPause) btnMusicPause.addEventListener("click", handleToggleMusic);
 
   btnCrtToggle.addEventListener("click", () => {
-    window.SectorAudio.ensureContext(true);
-    window.SectorAudio.playUiClick();
-    if (mode === "menu") window.SectorAudio.setMusicTrack("menu");
+    window.MilutinAudio.ensureContext(true);
+    window.MilutinAudio.playUiClick();
+    if (mode === "menu") window.MilutinAudio.setMusicTrack("menu");
     const on = container.classList.toggle("crt-on");
     btnCrtToggle.textContent = on ? "CRT-LOOK: AN" : "CRT-LOOK: AUS";
   });
@@ -369,7 +369,7 @@
   // ==================== MAUS & TASTATUR ====================
   canvas.addEventListener("mousedown", (e) => {
     if (mode !== "playing") return;
-    window.SectorAudio.ensureContext(true);
+    window.MilutinAudio.ensureContext(true);
     if (document.pointerLockElement !== canvas) {
       requestPointerLock();
     }
@@ -467,8 +467,8 @@
   if (menuOverlay) {
     menuOverlay.addEventListener("click", () => {
       if (mode === "menu") {
-        window.SectorAudio.ensureContext(true);
-        window.SectorAudio.setMusicTrack("menu");
+        window.MilutinAudio.ensureContext(true);
+        window.MilutinAudio.setMusicTrack("menu");
       }
     });
   }
@@ -528,7 +528,7 @@
   }
 
   // Debug-Zugriff im Fenster (hilfreich für Tests)
-  window.__SECTOR_APP__ = {
+  window.__MILUTIN_APP__ = {
     game,
     renderer,
     getMode: () => mode,

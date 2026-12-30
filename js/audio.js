@@ -1,6 +1,6 @@
 // Hochwertige prozedurale 90er-Jahre-Soundeffekte & dynamischer 3-Track-Retro-Soundtrack (Web Audio API)
 // Mastering-Kette: DynamicsCompressor + Stereo-Industrie-Hall (Convolver) + Gitarren-Overdrive (WaveShaper) + Stereo-Panning
-window.SectorAudio = (function () {
+window.MilutinAudio = (function () {
   let ctx = null;
   let enabled = true;
   let musicEnabled = true;
@@ -422,10 +422,10 @@ window.SectorAudio = (function () {
     });
   }
 
-  // Spieler-Treffer (tiefer Sector-Grunt + dumpfer Einschlag)
+  // Spieler-Treffer (tiefer Milutin-Grunt + dumpfer Einschlag)
   function playHurt() {
     const jitter = 0.92 + Math.random() * 0.16;
-    // Stimmhafter Sector-Grunt (Sägezahn durch Vokal-Formant ~460Hz)
+    // Stimmhafter Milutin-Grunt (Sägezahn durch Vokal-Formant ~460Hz)
     playTone({ type: "sawtooth", startFreq: 165 * jitter, endFreq: 82 * jitter, duration: 0.2, gain: 0.34, filterType: "bandpass", filterFreq: 460, filterEndFreq: 260, q: 2.2, drive: 10, reverb: 0.25 });
     // Dumpfer Einschlag
     playTone({ type: "triangle", startFreq: 115, endFreq: 42, duration: 0.14, gain: 0.44 });
@@ -643,7 +643,7 @@ window.SectorAudio = (function () {
     playTone({ type: "triangle", startFreq: 659.25, endFreq: 880, duration: 0.14, gain: 0.26, delay: 0.11, reverb: 0.45 });
   }
 
-  // Jukebox anwerfen: schaltet sofort auf den Sector-Rock-Track (~7 Sekunden!)
+  // Jukebox anwerfen: schaltet sofort auf den Milutin-Rock-Track (~7 Sekunden!)
   function playJukebox() {
     playNoise({ duration: 0.05, filterType: "bandpass", freq: 2600, q: 2.5, gain: 0.22 });
     playTone({ type: "sawtooth", startFreq: 146.8, endFreq: 146.8, duration: 0.14, gain: 0.28, filterFreq: 2200, drive: 20, reverb: 0.4 });
@@ -964,7 +964,7 @@ window.SectorAudio = (function () {
       }
     } else if (currentTrack === "jukebox") {
       const stepDur = 60 / 136 / 4;
-      // Vollgas Sector-Rock!
+      // Vollgas Milutin-Rock!
       if (s % 4 === 0 || s % 8 === 6) playDrumKick(time, 0.48);
       if (s % 8 === 4) playDrumSnare(time, 0.42);
       playDrumHat(time, s % 2 === 0 ? 0.15 : 0.09, s % 4 === 2);
@@ -1082,10 +1082,10 @@ window.SectorAudio = (function () {
     bossMode = !!isBoss || endbossMode;
   }
 
-  // Sector-One-Liner über optionale SpeechSynthesis (tiefe Retro-Stimme)
-  function speakSector(line) {
+  // Milutin-One-Liner über optionale SpeechSynthesis (tiefe Retro-Stimme)
+  function speakMilutin(line) {
     if (!enabled || !speechEnabled || !userUnlocked) return;
-    // Tiefer dezenter Bass-Stinger unter Sectors Spruch
+    // Tiefer dezenter Bass-Stinger unter Milutins Spruch
     playTone({ type: "sawtooth", startFreq: 110, endFreq: 55, duration: 0.22, gain: 0.16, filterFreq: 420, drive: 14, reverb: 0.35 });
     try {
       if ("speechSynthesis" in window) {
@@ -1154,7 +1154,7 @@ window.SectorAudio = (function () {
     setMusicTrack,
     setMusicPaused,
     setCombatIntensity,
-    speakSector,
+    speakMilutin,
     playUiClick,
     playPistol,
     playShotgun,

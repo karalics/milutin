@@ -1,5 +1,5 @@
 // Spiellogik, Waffen, Gegner-KI, Interaktionen & Partikel
-window.SectorGame = (function () {
+window.MilutinGame = (function () {
   const ENEMY_SPECS = {
     trooper: { hp: 45, speed: 1.65, radius: 0.3, scale: 0.86, score: 100, isPig: false },
     pigcop: { hp: 85, speed: 1.42, radius: 0.34, scale: 0.92, score: 200, isPig: true },
@@ -8,11 +8,11 @@ window.SectorGame = (function () {
   };
 
   function createGame(callbacks) {
-    const tex = window.SectorTextures.init();
+    const tex = window.MilutinTextures.init();
     let state = null;
 
     function initState(levelId, carryOver) {
-      const level = window.SectorLevel.createLevel(levelId || 1);
+      const level = window.MilutinLevel.createLevel(levelId || 1);
 
       const player = {
         x: level.playerStart.x,
@@ -147,8 +147,8 @@ window.SectorGame = (function () {
         effects: [], // Explosionen, Blutspritzer, Leichen, Partikel
         bossDefeatedFlash: 0,
         messages: [],
-        sectorLine: "",
-        sectorLineTimer: 0,
+        milutinLine: "",
+        milutinLineTimer: 0,
         promptText: "",
         showMap: false,
         paused: false,
@@ -168,21 +168,21 @@ window.SectorGame = (function () {
         ? `${level.name} — FINDE BLAUE & ROTE KEYCARD!`
         : `${level.name} — GEGNER VOR DIR! [LMT / STRG] Schießen`;
       addMessage(hintMsg, "#5ef2ff", 4.4);
-      saySector(level.id === 2 ? "Bigger... and nastier!" : "It's time to kick ass and chew bubble gum!");
+      sayMilutin(level.id === 2 ? "Bigger... and nastier!" : "It's time to kick ass and chew bubble gum!");
       return state;
     }
 
-    // ==================== HELFER: MELDUNGEN & SECTOR-SPRÜCHE ====================
+    // ==================== HELFER: MELDUNGEN & MILUTIN-SPRÜCHE ====================
     function addMessage(text, color, duration) {
       state.messages.unshift({ text, color: color || "#f2e6c9", timer: duration || 3.0 });
       if (state.messages.length > 4) state.messages.pop();
     }
 
-    function saySector(line, speakAloud) {
-      state.sectorLine = line;
-      state.sectorLineTimer = 3.6;
+    function sayMilutin(line, speakAloud) {
+      state.milutinLine = line;
+      state.milutinLineTimer = 3.6;
       if (speakAloud !== false) {
-        window.SectorAudio.speakSector(line);
+        window.MilutinAudio.speakMilutin(line);
       }
     }
 
@@ -306,14 +306,14 @@ window.SectorGame = (function () {
       const p = state.player;
       if (door.type === "blue" && !p.hasBlueKey) {
         if (byPlayer) {
-          window.SectorAudio.playLocked();
+          window.MilutinAudio.playLocked();
           addMessage("VERRIEGELT — BLAUE KEYCARD BENÖTIGT!", "#4cc9ff", 2.5);
         }
         return false;
       }
       if (door.type === "red" && !p.hasRedKey) {
         if (byPlayer) {
-          window.SectorAudio.playLocked();
+          window.MilutinAudio.playLocked();
           addMessage("VERRIEGELT — ROTE KEYCARD BENÖTIGT!", "#ff4455", 2.5);
         }
         return false;
@@ -322,20 +322,20 @@ window.SectorGame = (function () {
       if (door.state === "closed" || door.state === "closing") {
         door.state = "opening";
         door.timer = 0;
-        window.SectorAudio.playDoor(getStereoPan(door.x + 0.5, door.y + 0.5));
+        window.MilutinAudio.playDoor(getStereoPan(door.x + 0.5, door.y + 0.5));
 
         if (door.type === "blue" && byPlayer) {
           addMessage("BLAUE TÜR GEÖFFNET!", "#4cc9ff", 2.5);
-          saySector("Come get some!");
+          sayMilutin("Come get some!");
         } else if (door.type === "red" && byPlayer) {
           addMessage("ROTE TÜR GEÖFFNET — ZUTRITT ZUM REACTOR DOM!", "#ff4455", 3.2);
-          saySector("Time to take out the trash!");
+          sayMilutin("Time to take out the trash!");
         } else if (door.type === "secret" && byPlayer) {
           state.level.stats.secrets++;
           addMessage(`GEHEIMNIS ENTDECKT! (${state.level.stats.secrets}/${state.level.stats.totalSecrets})`, "#ff55ff", 3.5);
-          window.SectorAudio.playKeycard();
+          window.MilutinAudio.playKeycard();
           p.grinTimer = 2.2;
-          saySector("Damn, I'm looking good!");
+          sayMilutin("Damn, I'm looking good!");
         }
         return true;
       }
@@ -421,7 +421,7 @@ window.SectorGame = (function () {
 
       const o = target.obj;
       if (o.type === "toilet") {
-        window.SectorAudio.playToilet();
+        window.MilutinAudio.playToilet();
         o.flashTimer = 0.9;
         if (!o.used) {
           o.used = true;
@@ -434,37 +434,37 @@ window.SectorGame = (function () {
             addMessage("Toilette benutzt! Fühlst dich großartig.", "#4eff88", 2.5);
           }
           p.grinTimer = 1.8;
-          saySector("Ahhh... much better!");
+          sayMilutin("Ahhh... much better!");
         } else {
-          saySector("Ahhh... much better!");
+          sayMilutin("Ahhh... much better!");
         }
       } else if (o.type === "jukebox") {
-        window.SectorAudio.playJukebox();
+        window.MilutinAudio.playJukebox();
         o.boostTimer = 3.2;
         p.grinTimer = 1.5;
-        addMessage("Sector-Rock läuft! (+5 HP Stimmung)", "#ff77cc", 2.5);
+        addMessage("Milutin-Rock läuft! (+5 HP Stimmung)", "#ff77cc", 2.5);
         p.hp = Math.min(100, p.hp + 5);
-        saySector("Shake it, baby!");
+        sayMilutin("Shake it, baby!");
       } else if (o.type === "console") {
-        window.SectorAudio.playSwitch();
+        window.MilutinAudio.playSwitch();
         if (!o.active) {
           o.active = true;
           if (o.id === "security_console") {
             state.level.alarmActive = false;
             p.armor = Math.min(100, p.armor + 15);
             addMessage("ALARM DEAKTIVIERT! +15 ARMOR", "#4eff88", 3.5);
-            saySector("Piece of cake!");
+            sayMilutin("Piece of cake!");
           } else if (o.id === "depot_console") {
             p.hp = Math.min(100, p.hp + 25);
             p.armor = Math.min(100, p.armor + 20);
             p.ammoRockets = Math.min(25, p.ammoRockets + 4);
             addMessage("DEPOT-TERMINAL AKTIVIERT! +25 HP, +20 ARMOR, +4 RAKETEN", "#4eff88", 3.8);
-            saySector("Damn, I'm looking good!");
+            sayMilutin("Damn, I'm looking good!");
           } else {
             p.hp = Math.min(100, p.hp + 15);
             p.ammoShells = Math.min(50, p.ammoShells + 8);
             addMessage("GEHEIMES TERMINAL AKTIVIERT! +15 HP, +8 SHELLS", "#4eff88", 3.5);
-            saySector("Groovy!");
+            sayMilutin("Groovy!");
           }
         } else {
           addMessage("Terminal ist bereits aktiv.", "#b8c4d4", 2.0);
@@ -472,7 +472,7 @@ window.SectorGame = (function () {
       } else if (o.type === "exit_terminal") {
         const activeBoss = state.enemies.find((e) => (e.type === "boss" || e.type === "overlord") && !e.dead);
         if (activeBoss) {
-          window.SectorAudio.playLocked();
+          window.MilutinAudio.playLocked();
           const msg = activeBoss.type === "overlord"
             ? "ZUGANG VERWEIGERT — BESIEGE DEN ALIEN OVERLORD!"
             : "ZUGANG VERWEIGERT — BESIEGE ERST DEN OCTABRAIN!";
@@ -488,7 +488,7 @@ window.SectorGame = (function () {
       const p = state.player;
       if (idx < 0 || idx > 2) return;
       if (!p.weaponsOwned[idx]) {
-        window.SectorAudio.playEmptyClick();
+        window.MilutinAudio.playEmptyClick();
         addMessage(idx === 1 ? "Shotgun noch nicht gefunden!" : "RPG noch nicht gefunden!", "#ff9966", 2.0);
         return;
       }
@@ -497,7 +497,7 @@ window.SectorGame = (function () {
       p.weaponSwitchAnim = 1.0;
       p.fireCooldown = Math.max(p.fireCooldown, 0.22);
       p.shotgunPump = 0;
-      window.SectorAudio.playEmptyClick();
+      window.MilutinAudio.playEmptyClick();
     }
 
     function tryFire() {
@@ -510,14 +510,14 @@ window.SectorGame = (function () {
         p.muzzleFlash = 0.12;
         p.weaponRecoil = 1.0;
         p.fireFaceTimer = 0.25;
-        window.SectorAudio.playPistol();
+        window.MilutinAudio.playPistol();
         spawnShellCasing(false);
         performHitscanShot(p.dir, 0.015, 1, 24, 14.0);
         alertEnemiesInRange(8.0);
       } else if (p.weapon === 1) {
         // Shotgun
         if (p.ammoShells <= 0) {
-          window.SectorAudio.playEmptyClick();
+          window.MilutinAudio.playEmptyClick();
           addMessage("KEINE SHOTGUN-MUNITION!", "#ff5555", 2.0);
           switchWeapon(0);
           return;
@@ -529,14 +529,14 @@ window.SectorGame = (function () {
         p.shotgunPump = 0.42;
         p.shake = Math.max(p.shake, 0.35);
         p.fireFaceTimer = 0.45;
-        window.SectorAudio.playShotgun();
+        window.MilutinAudio.playShotgun();
         spawnShellCasing(true);
         performHitscanShot(p.dir, 0.13, 7, 16, 10.0);
         alertEnemiesInRange(11.0);
       } else if (p.weapon === 2) {
         // RPG Raketenwerfer
         if (p.ammoRockets <= 0) {
-          window.SectorAudio.playEmptyClick();
+          window.MilutinAudio.playEmptyClick();
           addMessage("KEINE RAKETEN!", "#ff5555", 2.0);
           switchWeapon(p.weaponsOwned[1] ? 1 : 0);
           return;
@@ -547,7 +547,7 @@ window.SectorGame = (function () {
         p.weaponRecoil = 1.5;
         p.shake = Math.max(p.shake, 0.55);
         p.fireFaceTimer = 0.4;
-        window.SectorAudio.playRPG();
+        window.MilutinAudio.playRPG();
         spawnPlayerRocket();
         alertEnemiesInRange(13.0);
       }
@@ -558,7 +558,7 @@ window.SectorGame = (function () {
       if (p.dead || p.bootTimer > 0 || p.fireCooldown > 0.15) return;
       p.bootTimer = 0.28;
       p.weaponRecoil = 0.5;
-      window.SectorAudio.playBoot();
+      window.MilutinAudio.playBoot();
 
       const fx = Math.cos(p.dir);
       const fy = Math.sin(p.dir);
@@ -667,7 +667,7 @@ window.SectorGame = (function () {
             spawnBurst(bx, by, "#ffcc55", 4);
             if (state.level.time - lastWallHitSfxTime > 0.08) {
               lastWallHitSfxTime = state.level.time;
-              window.SectorAudio.playWallHit(getStereoPan(bx, by));
+              window.MilutinAudio.playWallHit(getStereoPan(bx, by));
             }
           }
         }
@@ -939,8 +939,8 @@ window.SectorGame = (function () {
         e.chargeTimer = 0;
         e.shieldTimer = 2.4;
         e.shieldCooldown = 8.5;
-        window.SectorAudio.playOverlordRoar(getStereoPan(e.x, e.y));
-        window.SectorAudio.playShieldUp(getStereoPan(e.x, e.y));
+        window.MilutinAudio.playOverlordRoar(getStereoPan(e.x, e.y));
+        window.MilutinAudio.playShieldUp(getStereoPan(e.x, e.y));
         addMessage("ALIEN OVERLORD [PHASE 2]: SCHILD AKTIV & VERSTÄRKUNG!", "#00f0ff", 4.0);
         spawnBurst(e.x, e.y, "#00f0ff", 18);
         spawnBurst(e.x, e.y, "#cc44ff", 14);
@@ -957,7 +957,7 @@ window.SectorGame = (function () {
         e.shieldTimer = 0;
         e.chargeTimer = 0;
         e.attackCooldown = Math.min(e.attackCooldown, 0.5);
-        window.SectorAudio.playOverlordRoar(getStereoPan(e.x, e.y));
+        window.MilutinAudio.playOverlordRoar(getStereoPan(e.x, e.y));
         addMessage("ALIEN OVERLORD [KERN-KOLLAPS]!", "#ff5522", 3.8);
         spawnBurst(e.x, e.y, "#ff4422", 20);
         spawnBurst(e.x, e.y, "#ffdd44", 14);
@@ -979,7 +979,7 @@ window.SectorGame = (function () {
           spawnBurst(e.x, e.y, "#55f6ff", 6);
           if (state.level.time - lastShieldDeflectSfxTime > 0.14) {
             lastShieldDeflectSfxTime = state.level.time;
-            window.SectorAudio.playShieldDeflect(getStereoPan(e.x, e.y));
+            window.MilutinAudio.playShieldDeflect(getStereoPan(e.x, e.y));
           }
         }
       }
@@ -1008,7 +1008,7 @@ window.SectorGame = (function () {
         e.state = "chase";
         e.chargeTimer = 0;
         e.blinkCooldown = Math.min(e.blinkCooldown, 2.2);
-        window.SectorAudio.playBossRoar(getStereoPan(e.x, e.y));
+        window.MilutinAudio.playBossRoar(getStereoPan(e.x, e.y));
         addMessage("OCTABRAIN WÜTET! VORSICHT!", "#ff44aa", 3.0);
         spawnBurst(e.x, e.y, "#00f0ff", 16);
         spawnSparkFlash(e.x, e.y, 0.45);
@@ -1027,7 +1027,7 @@ window.SectorGame = (function () {
         killEnemy(e);
       } else {
         if (!(e.type === "overlord" && e.shieldTimer > 0)) {
-          window.SectorAudio.playEnemyHit(getStereoPan(e.x, e.y));
+          window.MilutinAudio.playEnemyHit(getStereoPan(e.x, e.y));
         }
       }
     }
@@ -1048,7 +1048,7 @@ window.SectorGame = (function () {
           spawnBurst(state.strikes[k].x, state.strikes[k].y, "#cc55ff", 8);
         }
         state.strikes.length = 0;
-        window.SectorAudio.playOverlordDeath(getStereoPan(e.x, e.y));
+        window.MilutinAudio.playOverlordDeath(getStereoPan(e.x, e.y));
         addMessage("ALIEN OVERLORD: REAKTORKERN BRICHT ZUSAMMEN!", "#ffbb33", 2.8);
         pShake(0.65);
         return;
@@ -1058,7 +1058,7 @@ window.SectorGame = (function () {
       e.hp = 0;
       e.deathTimer = 0.8;
       state.level.stats.kills++;
-      window.SectorAudio.playEnemyDie(e.type === "pigcop", getStereoPan(e.x, e.y));
+      window.MilutinAudio.playEnemyDie(e.type === "pigcop", getStereoPan(e.x, e.y));
       spawnBurst(e.x, e.y, "#a80f1c", 10);
       spawnGroundDecal(e.x, e.y, "blood_splat");
 
@@ -1067,7 +1067,7 @@ window.SectorGame = (function () {
         spawnExplosionVisual(e.x, e.y);
         addMessage("OCTABRAIN BESIEGT! GEHE ZUM EXIT-TERMINAL!", "#4eff88", 5.0);
         state.player.grinTimer = 3.0;
-        saySector("Blow it out your ass!");
+        sayMilutin("Blow it out your ass!");
       } else {
         // Gelegentlich Munition droppen
         if (Math.random() < 0.4) {
@@ -1103,7 +1103,7 @@ window.SectorGame = (function () {
     function breakCrate(o) {
       o.dead = true;
       spawnBurst(o.x, o.y, "#9e6432", 8);
-      window.SectorAudio.playBoot();
+      window.MilutinAudio.playBoot();
       spawnGroundDecal(o.x, o.y, "crate_broken", 30);
       if (o.drop && o.drop !== "none") {
         state.pickups.push({
@@ -1156,13 +1156,13 @@ window.SectorGame = (function () {
       });
       if (!silent) {
         if (isOverlord) {
-          window.SectorAudio.playOverlordOrb(getStereoPan(e.x, e.y));
+          window.MilutinAudio.playOverlordOrb(getStereoPan(e.x, e.y));
         } else if (isOcta) {
-          window.SectorAudio.playOctaball(getStereoPan(e.x, e.y));
+          window.MilutinAudio.playOctaball(getStereoPan(e.x, e.y));
         } else if (isPellet) {
-          window.SectorAudio.playShotgun(getStereoPan(e.x, e.y));
+          window.MilutinAudio.playShotgun(getStereoPan(e.x, e.y));
         } else {
-          window.SectorAudio.playPlasma(getStereoPan(e.x, e.y));
+          window.MilutinAudio.playPlasma(getStereoPan(e.x, e.y));
         }
       }
     }
@@ -1179,7 +1179,7 @@ window.SectorGame = (function () {
     function explodeToxicBarrel(barrel) {
       barrel.dead = true;
       const ex = barrel.x, ey = barrel.y;
-      window.SectorAudio.playToxicExplode(getStereoPan(ex, ey));
+      window.MilutinAudio.playToxicExplode(getStereoPan(ex, ey));
       spawnExplosionVisual(ex, ey, true);
       spawnBurst(ex, ey, "#38ff77", 14);
       spawnBurst(ex, ey, "#a8ff44", 10);
@@ -1223,7 +1223,7 @@ window.SectorGame = (function () {
     }
 
     function triggerExplosion(ex, ey, radius, maxDmg, damagePlayer) {
-      window.SectorAudio.playExplosion(getStereoPan(ex, ey));
+      window.MilutinAudio.playExplosion(getStereoPan(ex, ey));
       spawnExplosionVisual(ex, ey);
       spawnBurst(ex, ey, "#ff9911", 12);
       spawnBurst(ex, ey, "#ffe066", 8);
@@ -1269,7 +1269,7 @@ window.SectorGame = (function () {
       const p = state.player;
       if (p.dead || state.levelWon) return;
 
-      // Rüstung schluckt 50% des Schadens (wie Sector 3D!)
+      // Rüstung schluckt 50% des Schadens (wie Milutin 3D!)
       let remaining = dmg;
       if (p.armor > 0) {
         const absorbed = Math.min(p.armor, Math.ceil(dmg * 0.5));
@@ -1280,12 +1280,12 @@ window.SectorGame = (function () {
       p.hurtFlash = Math.min(1.0, p.hurtFlash + 0.55);
       p.hurtFaceTimer = 0.55;
       p.shake = Math.max(p.shake, 0.35);
-      window.SectorAudio.playHurt();
+      window.MilutinAudio.playHurt();
 
       if (p.hp <= 0) {
         p.dead = true;
         p.hp = 0;
-        window.SectorAudio.playEnemyDie(true);
+        window.MilutinAudio.playEnemyDie(true);
         if (callbacks.onGameOver) callbacks.onGameOver();
       }
     }
@@ -1297,8 +1297,8 @@ window.SectorGame = (function () {
     function triggerLevelWin() {
       state.levelWon = true;
       state.player.grinTimer = 5.0;
-      window.SectorAudio.playLevelWin();
-      saySector(state.level.id === 2 ? "Piece of cake! Hail to the king, baby!" : "Hail to the king, baby!");
+      window.MilutinAudio.playLevelWin();
+      sayMilutin(state.level.id === 2 ? "Piece of cake! Hail to the king, baby!" : "Hail to the king, baby!");
       setTimeout(() => {
         if (callbacks.onLevelWin && state && state.levelWon) {
           const nextLevelId = state.level.id === 1 ? 2 : null;
@@ -1526,13 +1526,13 @@ window.SectorGame = (function () {
             e.awakened = true;
             e.attackCooldown = 1.1;
             e.shieldCooldown = 4.5;
-            window.SectorAudio.playOverlordRoar(getStereoPan(e.x, e.y));
+            window.MilutinAudio.playOverlordRoar(getStereoPan(e.x, e.y));
             pShake(0.55);
             addMessage("ENDBOSS: DER ALIEN OVERLORD IST ERWACHT!", "#ff55ff", 4.2);
-            saySector("Time to take out the trash!");
+            sayMilutin("Time to take out the trash!");
             spawnBurst(e.x, e.y, "#cc44ff", 18);
           } else {
-            window.SectorAudio.playEnemyAlert(e.type === "pigcop", getStereoPan(e.x, e.y));
+            window.MilutinAudio.playEnemyAlert(e.type === "pigcop", getStereoPan(e.x, e.y));
             alertNearbyEnemies(e, 6.2);
           }
         }
@@ -1570,7 +1570,7 @@ window.SectorGame = (function () {
             e.enraged = true;
             e.chargeTimer = 0;
             e.blinkCooldown = Math.min(e.blinkCooldown, 2.2);
-            window.SectorAudio.playBossRoar(getStereoPan(e.x, e.y));
+            window.MilutinAudio.playBossRoar(getStereoPan(e.x, e.y));
             addMessage("OCTABRAIN WÜTET! VORSICHT!", "#ff44aa", 3.0);
             spawnBurst(e.x, e.y, "#00f0ff", 16);
             spawnSparkFlash(e.x, e.y, 0.45);
@@ -1587,7 +1587,7 @@ window.SectorGame = (function () {
               e.blinkFlash = 0.35;
               spawnSparkFlash(e.x, e.y, 0.35);
               spawnBurst(e.x, e.y, "#00f0ff", 12);
-              window.SectorAudio.playOctaball(getStereoPan(e.x, e.y));
+              window.MilutinAudio.playOctaball(getStereoPan(e.x, e.y));
               e.blinkCooldown = 8.5;
               e.attackCooldown = Math.min(e.attackCooldown, 0.5);
               continue;
@@ -1637,7 +1637,7 @@ window.SectorGame = (function () {
             e.state = "charge";
             e.chargeTimer = e.enraged ? 0.42 : 0.54;
             e.chargeFlash = 0.18;
-            window.SectorAudio.playBossCharge(getStereoPan(e.x, e.y));
+            window.MilutinAudio.playBossCharge(getStereoPan(e.x, e.y));
             continue;
           }
 
@@ -1678,7 +1678,7 @@ window.SectorGame = (function () {
         if (e.type === "overlord") {
           if (!e.awakened) {
             e.awakened = true;
-            window.SectorAudio.playOverlordRoar(getStereoPan(e.x, e.y));
+            window.MilutinAudio.playOverlordRoar(getStereoPan(e.x, e.y));
             pShake(0.55);
             addMessage("ENDBOSS: DER ALIEN OVERLORD IST ERWACHT!", "#ff55ff", 4.2);
             spawnBurst(e.x, e.y, "#cc44ff", 16);
@@ -1696,7 +1696,7 @@ window.SectorGame = (function () {
               if (e.shieldCooldown <= 0) {
                 e.shieldTimer = 2.4;
                 e.shieldCooldown = 8.8;
-                window.SectorAudio.playShieldUp(getStereoPan(e.x, e.y));
+                window.MilutinAudio.playShieldUp(getStereoPan(e.x, e.y));
                 spawnBurst(e.x, e.y, "#00f0ff", 14);
                 spawnSparkFlash(e.x, e.y, 0.42);
               }
@@ -1780,9 +1780,9 @@ window.SectorGame = (function () {
             e.chargeTimer = e.phase === 3 ? 0.36 : e.phase === 2 ? 0.46 : 0.54;
             e.chargeFlash = 0.20;
             if (e.chargeKind === "nova") {
-              window.SectorAudio.playStrikeWarn(getStereoPan(e.x, e.y));
+              window.MilutinAudio.playStrikeWarn(getStereoPan(e.x, e.y));
             } else {
-              window.SectorAudio.playBossCharge(getStereoPan(e.x, e.y));
+              window.MilutinAudio.playBossCharge(getStereoPan(e.x, e.y));
             }
             continue;
           }
@@ -1883,7 +1883,7 @@ window.SectorGame = (function () {
               const aim = Math.atan2(dy, dx);
               if (dist < 3.2 && los) {
                 spawnBurst(e.x + Math.cos(aim) * 0.45, e.y + Math.sin(aim) * 0.45, "#ffaa22", 7);
-                window.SectorAudio.playShotgun(getStereoPan(e.x, e.y));
+                window.MilutinAudio.playShotgun(getStereoPan(e.x, e.y));
                 const dmg = Math.round(Math.max(9, 20 - dist * 2.5));
                 damagePlayerFn(dmg);
               } else {
@@ -2008,7 +2008,7 @@ window.SectorGame = (function () {
         st.timer -= dt;
         if (st.timer <= 0) {
           state.strikes.splice(i, 1);
-          window.SectorAudio.playNovaBlast(getStereoPan(st.x, st.y));
+          window.MilutinAudio.playNovaBlast(getStereoPan(st.x, st.y));
           spawnExplosionVisual(st.x, st.y, false);
           spawnExplosionVisual(st.x, st.y, true);
           spawnBurst(st.x, st.y, "#ff33cc", 16);
@@ -2082,7 +2082,7 @@ window.SectorGame = (function () {
             p.weaponSwitchAnim = 0.8;
             p.ammoShells = Math.min(50, p.ammoShells + 12);
             addMessage("SHOTGUN GEFUNDEN! [Taste 2]", "#ffb000", 3.0);
-            saySector("Come get some!");
+            sayMilutin("Come get some!");
             picked = true;
           } else if (p.ammoShells < 50) {
             p.ammoShells = Math.min(50, p.ammoShells + 10);
@@ -2096,7 +2096,7 @@ window.SectorGame = (function () {
             p.weaponSwitchAnim = 0.8;
             p.ammoRockets = Math.min(25, p.ammoRockets + 4);
             addMessage("RPG-RAKETENWERFER GEFUNDEN! [Taste 3]", "#ff6622", 3.2);
-            saySector("Blow it out your ass!");
+            sayMilutin("Blow it out your ass!");
             picked = true;
           } else if (p.ammoRockets < 25) {
             p.ammoRockets = Math.min(25, p.ammoRockets + 4);
@@ -2108,21 +2108,21 @@ window.SectorGame = (function () {
           p.armor = Math.min(100, p.armor + 10);
           p.grinTimer = 2.5;
           addMessage("BLAUE KEYCARD ERHALTEN! Öffnet die Blaue Tür.", "#00d4ff", 4.5);
-          saySector("I've got the key, baby!");
+          sayMilutin("I've got the key, baby!");
           picked = true;
         } else if (pk.type === "red_keycard") {
           p.hasRedKey = true;
           p.armor = Math.min(100, p.armor + 15);
           p.grinTimer = 2.5;
           addMessage("ROTE KEYCARD ERHALTEN! Öffnet die Rote Tür zum Reactor Dom.", "#ff4455", 4.5);
-          saySector("Come get some!");
+          sayMilutin("Come get some!");
           picked = true;
         }
 
         if (picked) {
           pk.taken = true;
           state.level.stats.items++;
-          window.SectorAudio.playWeaponPickup();
+          window.MilutinAudio.playWeaponPickup();
         }
       }
     }
@@ -2154,7 +2154,7 @@ window.SectorGame = (function () {
           const playerInDoor = Math.hypot(p.x - (d.x + 0.5), p.y - (d.y + 0.5)) < 0.72;
           if (d.timer <= 0 && !playerInDoor) {
             d.state = "closing";
-            window.SectorAudio.playDoor(getStereoPan(d.x + 0.5, d.y + 0.5));
+            window.MilutinAudio.playDoor(getStereoPan(d.x + 0.5, d.y + 0.5));
           }
         } else if (d.state === "closing") {
           d.open -= dt * 1.25;
@@ -2192,7 +2192,7 @@ window.SectorGame = (function () {
                 ef.vx *= 0.5;
                 ef.vy *= 0.5;
                 ef.bounced++;
-                window.SectorAudio.playShellBounce(getStereoPan(ef.x, ef.y));
+                window.MilutinAudio.playShellBounce(getStereoPan(ef.x, ef.y));
               } else {
                 ef.vz = 0;
                 ef.vx = 0;
@@ -2312,7 +2312,7 @@ window.SectorGame = (function () {
         }
       }
 
-      // Gehen-Bobbing & Schrittgeräusche (wie in Sector 3D)
+      // Gehen-Bobbing & Schrittgeräusche (wie in Milutin 3D)
       if (moving) {
         const prevBob = p.bobPhase;
         p.bobPhase += dt * (sprinting ? 13 : 9.5);
@@ -2322,7 +2322,7 @@ window.SectorGame = (function () {
           const gx = Math.max(0, Math.min(state.level.mapW - 1, Math.floor(p.x)));
           const gy = Math.max(0, Math.min(state.level.mapH - 1, Math.floor(p.y)));
           const floorType = state.level.floorMap[gy][gx];
-          window.SectorAudio.playFootstep(floorType !== 1, sprinting);
+          window.MilutinAudio.playFootstep(floorType !== 1, sprinting);
         }
         p.walkBob += (1 - p.walkBob) * Math.min(1, dt * 10);
       } else {
@@ -2853,7 +2853,7 @@ window.SectorGame = (function () {
             spawnExplosionVisual(ox, oy, isTox);
             spawnBurst(ox, oy, isTox ? "#55ff99" : "#ff66ff", 10);
             spawnBurst(ox, oy, "#ffaa33", 6);
-            window.SectorAudio.playExplosion(getStereoPan(ox, oy));
+            window.MilutinAudio.playExplosion(getStereoPan(ox, oy));
             pShake(0.35 + (2.1 - Math.max(0, e.dyingTimer)) * 0.25);
           }
           if (e.dyingTimer <= 0) {
@@ -2872,7 +2872,7 @@ window.SectorGame = (function () {
             spawnBurst(e.x, e.y, "#ffaa22", 18);
             spawnBurst(e.x, e.y, "#00f5ff", 16);
             spawnGroundDecal(e.x, e.y, "toxic_splat", 80);
-            window.SectorAudio.playExplosion(getStereoPan(e.x, e.y));
+            window.MilutinAudio.playExplosion(getStereoPan(e.x, e.y));
             // Belohnungs-Pickups direkt am gefallenen Endboss
             const dropSpots = [
               { type: "medkit", x: e.x - 0.8, y: e.y - 0.6, amount: 50 },
@@ -2887,7 +2887,7 @@ window.SectorGame = (function () {
             }
             state.player.grinTimer = 4.5;
             addMessage("ENDBOSS BESIEGT! EXIT-TERMINAL FREIGESCHALTET!", "#4eff88", 6.0);
-            saySector("Hail to the king, baby!");
+            sayMilutin("Hail to the king, baby!");
           }
           continue;
         }
@@ -2932,7 +2932,7 @@ window.SectorGame = (function () {
         }
         if (nearestLight) {
           const vol = Math.max(0.15, 1.0 - bestDist / 10.5);
-          window.SectorAudio.playAlarmSiren(getStereoPan(nearestLight.x, nearestLight.y), vol);
+          window.MilutinAudio.playAlarmSiren(getStereoPan(nearestLight.x, nearestLight.y), vol);
         }
       }
 
@@ -2955,10 +2955,10 @@ window.SectorGame = (function () {
             e.state = "chase";
             e.attackCooldown = 1.1;
             e.shieldCooldown = 4.5;
-            window.SectorAudio.playOverlordRoar(getStereoPan(e.x, e.y));
+            window.MilutinAudio.playOverlordRoar(getStereoPan(e.x, e.y));
             p.shake = Math.max(p.shake, 0.55);
             addMessage("ENDBOSS: DER ALIEN OVERLORD IST ERWACHT!", "#ff55ff", 4.2);
-            saySector("Time to take out the trash!");
+            sayMilutin("Time to take out the trash!");
             spawnBurst(e.x, e.y, "#cc44ff", 18);
           }
           if (e.alerted || e.awakened) alertedNear += 3;
@@ -2971,14 +2971,14 @@ window.SectorGame = (function () {
       }
       const inBossRoom = bossAlive && (!ba || pInBossArena || state.enemies.some((e) => e.type === "overlord" && !e.dead && e.awakened));
       const combat = Math.min(1.0, 0.22 + alertedNear * 0.26 + (p.muzzleFlash > 0 ? 0.25 : 0));
-      window.SectorAudio.setCombatIntensity(combat, inBossRoom, inBossRoom && endbossAlive);
+      window.MilutinAudio.setCombatIntensity(combat, inBossRoom, inBossRoom && endbossAlive);
 
       // Nachrichten-Ticker
       for (let i = state.messages.length - 1; i >= 0; i--) {
         state.messages[i].timer -= dt;
         if (state.messages[i].timer <= 0) state.messages.splice(i, 1);
       }
-      if (state.sectorLineTimer > 0) state.sectorLineTimer -= dt;
+      if (state.milutinLineTimer > 0) state.milutinLineTimer -= dt;
 
       rebuildRenderSprites();
     }
