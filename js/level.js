@@ -451,10 +451,10 @@ window.SectorLevel = (function () {
       { type: "trooper", x: 16.2, y: 7.4 },
       { type: "pigcop", x: 20.4, y: 7.2 },
 
-      // 8. Alien Reactor Dom — Finale Boss-Arena (2 Leibwächter + mächtiger 280-HP Octabrain-Boss!)
+      // 8. Alien Reactor Dom — Finale Boss-Arena (2 Leibwächter + neuer 3-Phasen-Endboss ALIEN OVERLORD!)
       { type: "trooper", x: 25.4, y: 3.2 },
       { type: "trooper", x: 25.4, y: 9.2 },
-      { type: "boss", x: 28.0, y: 6.0, hp: 280, scale: 1.12 }
+      { type: "overlord", x: 28.2, y: 5.8, hp: 420, scale: 1.26 }
     ];
 
     // 49 Objekte & interaktive Dinge
@@ -599,11 +599,13 @@ window.SectorLevel = (function () {
       { type: "armor", x: 20.4, y: 2.6, amount: 50 },
       { type: "medkit", x: 17.2, y: 2.6, amount: 25 },
 
-      // Alien Reactor Dom Reserve (direkt hinter Roter Tür!)
-      { type: "shells", x: 25.0, y: 6.4, amount: 16 },
+      // Alien Reactor Dom Reserve (direkt hinter Roter Tür — großzügig für den Endboss!)
+      { type: "shells", x: 25.0, y: 6.4, amount: 18 },
+      { type: "shells", x: 27.5, y: 9.6, amount: 14 },
       { type: "medkit", x: 25.0, y: 4.8, amount: 25 },
+      { type: "medkit", x: 30.6, y: 7.6, amount: 25 },
       { type: "armor", x: 25.0, y: 7.6, amount: 50 },
-      { type: "rockets", x: 30.2, y: 5.2, amount: 4 }
+      { type: "rockets", x: 30.2, y: 5.2, amount: 6 }
     ];
 
     // Stationäre Raumlichter für das große 34x32-Level
@@ -642,6 +644,7 @@ window.SectorLevel = (function () {
       // Secret #4 (Overseer's Vault): strahlendes Goldlicht
       { x: 18.2, y: 2.6, z: 0.65, radius: 4.6, r: 255, g: 200, b: 80, intensity: 0.88, pulseSpeed: 2.2 },
       // Alien Reactor Dom (Boss-Arena): violett-cyanes Alien-Reaktorlicht (wird rot-glühend in Boss-Wutphase!)
+      { x: 28.2, y: 5.8, z: 0.85, radius: 5.4, r: 195, g: 70, b: 255, intensity: 0.92, pulseSpeed: 2.8, reactorLight: true },
       { x: 26.4, y: 4.2, z: 0.75, radius: 4.6, r: 165, g: 65, b: 255, intensity: 0.86, pulseSpeed: 2.6, reactorLight: true },
       { x: 29.6, y: 8.0, z: 0.75, radius: 4.6, r: 45, g: 220, b: 255, intensity: 0.86, pulseSpeed: 2.6, reactorLight: true },
       { x: 31.0, y: 6.0, z: 0.65, radius: 4.0, r: 60, g: 255, b: 145, intensity: 0.92, pulseSpeed: 3.2 },
@@ -672,7 +675,8 @@ window.SectorLevel = (function () {
       staticLights,
       ambientVents,
       alarmZone: { x1: 13.5, y1: 11.5, x2: 32.5, y2: 23.5, lights: [{ x: 18.8, y: 17.5 }, { x: 28.0, y: 17.5 }] },
-      bossArena: { x1: 24.0, y1: 2.0, x2: 32.0, y2: 10.5 },
+      bossArena: { x1: 23.6, y1: 1.8, x2: 32.2, y2: 10.6 },
+      hasOverlordBoss: true,
       previewCam: { x: 7.5, y: 21.8, dir: -Math.PI / 2 },
       playerStart,
       enemies,

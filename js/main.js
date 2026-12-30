@@ -138,8 +138,8 @@
         if (btnNextLevel) btnNextLevel.classList.remove("hidden");
       } else {
         if (winBadge) winBadge.textContent = "E1L2 ABGESCHLOSSEN";
-        if (winHeading) winHeading.textContent = "EPISODE 1 KOMPLETT!";
-        if (winSub) winSub.textContent = "Alien Reactor neutralisiert. Hail to the King, Baby!";
+        if (winHeading) winHeading.textContent = "ENDBOSS BESIEGT! EPISODE 1 KOMPLETT!";
+        if (winSub) winSub.textContent = "Alien Overlord besiegt! Reactor neutralisiert. Hail to the King, Baby!";
         if (btnNextLevel) btnNextLevel.classList.add("hidden");
       }
 

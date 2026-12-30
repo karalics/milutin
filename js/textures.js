@@ -158,6 +158,8 @@ window.SectorTextures = (function () {
     R: ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
     M: ["10001", "11011", "10101", "10101", "10001", "10001", "10001"],
     O: ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
+    N: ["10001", "11001", "10101", "10011", "10001", "10001", "10001"],
+    V: ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
     "!": ["00100", "00100", "00100", "00100", "00100", "00000", "00100"],
     " ": ["00000", "00000", "00000", "00000", "00000", "00000", "00000"]
   };
@@ -1638,6 +1640,304 @@ window.SectorTextures = (function () {
       dead: buildSpriteCanvas((ctx) => drawBoss(ctx, "dead"))
     };
 
+    // --- ALIEN OVERLORD ENDBOSS (256x256 — gepanzerter Alien-Reaktor-König mit Stachelnkrone, 3 Augen, Pranken & Kern!) ---
+    function drawOverlord(ctx, pose) {
+      const isEnraged = pose === "enraged0" || pose === "enraged1";
+      const floatOff = (pose === "float0" || pose === "enraged0") ? -8 : (pose === "float1" || pose === "enraged1") ? 8 : 0;
+
+      if (pose === "dead") {
+        ellipseFill(ctx, 128, 224, 110, 20, 0, "rgba(0,0,0,0.52)");
+        // Glühende Plasma-/Schleimpfütze
+        ellipseFill(ctx, 128, 226, 98, 16, 0, "rgba(110,20,145,0.82)");
+        ellipseFill(ctx, 128, 226, 66, 11, 0, makeRadGrad(ctx, 128, 226, 4, 66, ["rgba(255,110,40,0.75)", "rgba(180,35,140,0.6)", "rgba(40,8,60,0)"]));
+        // Zerbrochene Panzerplatten & Kronensplitter
+        const rnd = seededRand(777);
+        for (let i = 0; i < 12; i++) {
+          const rx = 44 + rnd() * 168;
+          const ry = 198 + rnd() * 26;
+          const rw = 16 + rnd() * 32;
+          const rh = 10 + rnd() * 16;
+          fillPoly(ctx, [
+            [rx - rw * 0.5, ry + rh * 0.4],
+            [rx - rw * 0.2, ry - rh * 0.6],
+            [rx + rw * 0.5, ry - rh * 0.2],
+            [rx + rw * 0.35, ry + rh * 0.5]
+          ], makeLinGrad(ctx, rx, ry - rh, rx, ry + rh, ["#5c2d78", "#241030", "#0e0516"]));
+          strokePoly(ctx, [
+            [rx - rw * 0.5, ry + rh * 0.4],
+            [rx - rw * 0.2, ry - rh * 0.6],
+            [rx + rw * 0.5, ry - rh * 0.2],
+            [rx + rw * 0.35, ry + rh * 0.5]
+          ], "#08020e", 2);
+        }
+        // Geborstener, verglimmender Reaktorkern
+        ellipseFill(ctx, 128, 212, 34, 14, 0, makeRadGrad(ctx, 128, 212, 2, 34, ["#ffbb66", "#e63535", "#6b127a", "rgba(30,4,45,0)"]));
+        fillPoly(ctx, [[98, 214], [118, 204], [136, 218], [154, 206], [162, 222], [104, 224]], "#14061f");
+        return;
+      }
+
+      const isPain = pose === "pain";
+      const isAttack = pose === "attack";
+      const pulseShift = (pose === "float1" || pose === "enraged1") ? 1 : 0;
+
+      const shellGrad = isPain
+        ? ["#ffffff", "#ffffff", "#e8e0ff", "#ffffff"]
+        : isEnraged
+          ? ["#ff8855", "#b5224a", "#4a0d2b", "#1c0512"]
+          : ["#7e4ea6", "#3f1d63", "#1d0b33", "#0c0418"];
+      const ridgeCol = isPain ? "#ffffff" : isEnraged ? "#ffaa44" : "#c58cff";
+      const conduitCol = isPain ? "#ffffff" : isEnraged ? "#ff5500" : "#00f0ff";
+      const coreHot = isPain ? "#ffffff" : isAttack ? "#ffffff" : isEnraged ? "#fff0aa" : "#aaffff";
+      const coreMid = isPain ? "#ffffff" : isAttack ? "#ff99ff" : isEnraged ? "#ff4422" : "#00d4ff";
+      const coreOuter = isPain ? "#ffffff" : isEnraged ? "rgba(255,60,10,0.85)" : "rgba(165,55,255,0.85)";
+
+      // Bodenschatten
+      ellipseFill(ctx, 128, 238, 88, 14, 0, "rgba(0,0,0,0.45)");
+
+      // Äußerer Schwebeglut-Halo in Wut- oder Angriffsphase
+      if (isEnraged || isAttack) {
+        const haloCol = isEnraged ? "rgba(255, 65, 20, 0.34)" : "rgba(185, 65, 255, 0.34)";
+        ellipseFill(ctx, 128, 134, 116, 112, 0, makeRadGrad(ctx, 128, 134, 22, 116, [haloCol, "rgba(140,30,200,0.12)", "rgba(0,0,0,0)"]));
+      }
+
+      ctx.save();
+      ctx.translate(0, floatOff);
+
+      // 1. Wirbelnde Plasma-Tentakel / Schwebe-Flammen unter dem Panzer
+      for (let i = 0; i < 5; i++) {
+        const bx = 64 + i * 32;
+        const wave = ((i + pulseShift) % 2 === 0 ? -12 : 12);
+        const len = 58 + (i === 2 ? 18 : (i % 2) * 12);
+        const tPts = [
+          [bx - 11, 162],
+          [bx + 11, 162],
+          [bx + 8 + wave * 0.6, 194],
+          [bx + wave * 1.3, 162 + len],
+          [bx - 5 + wave * 0.5, 196]
+        ];
+        fillPoly(ctx, tPts, makeLinGrad(ctx, bx, 160, bx + wave, 162 + len, isPain
+          ? ["#ffffff", "#ffffff"]
+          : isEnraged
+            ? ["#ff6622", "#991144", "#260518"]
+            : ["#aa44ff", "#4e1888", "#130426"]
+        ));
+        strokePoly(ctx, tPts, isPain ? "#ffffff" : "#090212", 2);
+        // Leuchtende Energie-Adern in den Tentakeln
+        ctx.strokeStyle = conduitCol;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(bx, 168);
+        ctx.quadraticCurveTo(bx + wave * 0.6, 196, bx + wave * 1.15, 152 + len);
+        ctx.stroke();
+      }
+
+      // 2. Mächtige Rückenstacheln / Flügelchitin (hinten links & rechts)
+      const wingSpikes = [
+        [[64, 92], [16, 66], [36, 128]],
+        [[192, 92], [240, 66], [220, 128]],
+        [[74, 130], [22, 146], [48, 168]],
+        [[182, 130], [234, 146], [208, 168]]
+      ];
+      wingSpikes.forEach((pts) => {
+        fillPoly(ctx, pts, makeLinGrad(ctx, pts[0][0], pts[0][1], pts[1][0], pts[1][1], shellGrad));
+        strokePoly(ctx, pts, "#070110", 2.5);
+      });
+
+      // 3. Gewaltige gepanzerte Klauen-Arme (links & rechts — bei Angriff weit vorgestreckt!)
+      [-1, 1].forEach((side) => {
+        const sx = side < 0 ? 54 : 202;
+        const armPush = isAttack ? 12 : (pulseShift ? 4 : 0);
+        const ax = sx + side * armPush;
+        const clawY = isAttack ? 146 : 160;
+
+        // Oberarm- & Schulterpanzer
+        ellipseFill(ctx, ax, 104, 32, 28, 0, makeRadGrad(ctx, ax - side * 8, 96, 4, 34, shellGrad));
+        // Schulterdornen (2 pro Seite)
+        const hornTip1 = [ax + side * 26, 66];
+        const hornTip2 = [ax + side * 40, 92];
+        fillPoly(ctx, [[ax - side * 4, 94], hornTip1, [ax + side * 16, 114]], makeLinGrad(ctx, ax, 94, hornTip1[0], hornTip1[1], [ridgeCol, "#1a082c"]));
+        strokePoly(ctx, [[ax - side * 4, 94], hornTip1, [ax + side * 16, 114]], "#070110", 2);
+        fillPoly(ctx, [[ax + side * 8, 104], hornTip2, [ax + side * 22, 124]], makeLinGrad(ctx, ax + side * 8, 104, hornTip2[0], hornTip2[1], [ridgeCol, "#1a082c"]));
+        strokePoly(ctx, [[ax + side * 8, 104], hornTip2, [ax + side * 22, 124]], "#070110", 2);
+
+        // Unterarm & gepanzerte Pranke mit 3 gebogenen Klauen
+        const fistX = ax + side * 4;
+        fillPoly(ctx, [
+          [ax - side * 12, 112],
+          [ax + side * 20, 118],
+          [fistX + side * 22, clawY - 8],
+          [fistX - side * 14, clawY - 4]
+        ], makeLinGrad(ctx, ax, 114, fistX, clawY, shellGrad));
+        strokePoly(ctx, [
+          [ax - side * 12, 112],
+          [ax + side * 20, 118],
+          [fistX + side * 22, clawY - 8],
+          [fistX - side * 14, clawY - 4]
+        ], "#070110", 2.2);
+
+        // 3 scharfe Bio-Klauen
+        for (let c = 0; c < 3; c++) {
+          const cx = fistX - side * 8 + (c - 1) * 13;
+          const cy = clawY - 6;
+          fillPoly(ctx, [
+            [cx - 5, cy],
+            [cx + 6, cy],
+            [cx + side * 10, cy + 28 + (c === 1 ? 8 : 0)],
+            [cx + side * 2, cy + 22]
+          ], makeLinGrad(ctx, cx, cy, cx + side * 8, cy + 32, isPain ? ["#ffffff", "#ffffff"] : ["#f0d4ff", "#8a4cc4", "#24083b"]));
+          strokePoly(ctx, [
+            [cx - 5, cy],
+            [cx + 6, cy],
+            [cx + side * 10, cy + 28 + (c === 1 ? 8 : 0)],
+            [cx + side * 2, cy + 22]
+          ], "#070110", 1.5);
+        }
+
+        // Glühender Handflächen-Blaster (bei Angriff oder Wutphase intensiv!)
+        if (isAttack || isEnraged) {
+          ellipseFill(ctx, fistX, clawY - 10, 18, 16, 0, makeRadGrad(ctx, fistX, clawY - 10, 2, 18, ["#ffffff", coreMid, coreOuter, "rgba(0,0,0,0)"]));
+        }
+      });
+
+      // 4. Massiver Thorax & Brustpanzer
+      const torsoPts = [[68, 86], [188, 86], [174, 176], [128, 192], [82, 176]];
+      fillPoly(ctx, torsoPts, makeRadGrad(ctx, 112, 114, 10, 96, shellGrad));
+      strokePoly(ctx, torsoPts, "#070110", 2.8);
+
+      // Segmentierte Brustpanzer-Rippen mit leuchtenden Kondukt-Leitungen
+      for (let rIdx = 0; rIdx < 3; rIdx++) {
+        const ry = 126 + rIdx * 18;
+        const rw = 48 - rIdx * 8;
+        ctx.strokeStyle = "#0a0216";
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(128 - rw, ry);
+        ctx.quadraticCurveTo(128, ry + 14, 128 + rw, ry);
+        ctx.stroke();
+        ctx.strokeStyle = conduitCol;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(128 - rw + 4, ry + 2);
+        ctx.quadraticCurveTo(128, ry + 12, 128 + rw - 4, ry + 2);
+        ctx.stroke();
+      }
+
+      // 5. Pulsierender Reaktorkern mitten in der Brust (Rautenförmig + Lichtschein!)
+      ellipseFill(ctx, 128, 146, 42, 38, 0, makeRadGrad(ctx, 128, 146, 4, 42, [coreHot, coreMid, coreOuter, "rgba(0,0,0,0)"]));
+      const corePts = [[128, 120], [150, 146], [128, 174], [106, 146]];
+      fillPoly(ctx, corePts, makeRadGrad(ctx, 124, 140, 3, 28, [coreHot, coreMid, "#28083d"]));
+      strokePoly(ctx, corePts, "#ffffff", 1.6);
+
+      // Bei Kern-Kollaps (Wutphase): glühende Risse im Panzer!
+      if (isEnraged) {
+        ctx.strokeStyle = "#ffdd66";
+        ctx.lineWidth = 2.6;
+        [
+          [[86, 96], [98, 114], [92, 134]],
+          [[170, 96], [158, 114], [164, 134]],
+          [[108, 182], [122, 166], [136, 184]],
+          [[64, 74], [78, 94], [70, 108]],
+          [[192, 74], [178, 94], [186, 108]]
+        ].forEach((seg) => {
+          ctx.beginPath();
+          ctx.moveTo(seg[0][0], seg[0][1]);
+          ctx.lineTo(seg[1][0], seg[1][1]);
+          ctx.lineTo(seg[2][0], seg[2][1]);
+          ctx.stroke();
+        });
+      }
+
+      // 6. Königlicher Alien-Schädel & Stachelnkrone
+      // Dunkler gepanzerter Kopfschild
+      const headPts = [[78, 46], [178, 46], [164, 110], [128, 126], [92, 110]];
+      fillPoly(ctx, headPts, makeRadGrad(ctx, 114, 68, 6, 72, shellGrad));
+      strokePoly(ctx, headPts, "#070110", 2.8);
+
+      // Majestätische 5-zackige Stachelnkrone mit Energiestrahlen
+      const crownSpikes = [
+        [[78, 54], [50, 16], [94, 44]],
+        [[102, 44], [96, 4], [118, 38]],
+        [[128, 38], [128, -2], [128, 38]],
+        [[138, 38], [160, 4], [154, 44]],
+        [[162, 44], [206, 16], [178, 54]]
+      ];
+      crownSpikes.forEach((pts, idx) => {
+        if (idx === 2) return;
+        fillPoly(ctx, pts, makeLinGrad(ctx, pts[0][0], pts[0][1], pts[1][0], pts[1][1], isPain ? ["#ffffff", "#ffffff"] : [isEnraged ? "#ffaa33" : "#e0aaff", "#521d82", "#18052b"]));
+        strokePoly(ctx, pts, "#070110", 2);
+      });
+      // Zentraler höchster Kronen-Dorn + Juwel
+      fillPoly(ctx, [[114, 42], [128, 0], [142, 42]], makeLinGrad(ctx, 114, 40, 142, 40, isPain ? ["#ffffff", "#ffffff"] : [ridgeCol, "#3f1466", "#140324"]));
+      strokePoly(ctx, [[114, 42], [128, 0], [142, 42]], "#070110", 2);
+      // Kronen-Energiebogen
+      ctx.strokeStyle = conduitCol;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(62, 34);
+      ctx.quadraticCurveTo(128, 18, 194, 34);
+      ctx.stroke();
+
+      // DREI GLÜHENDE AUGEN (2 äußere Schlitzaugen + 1 großes vertikales Zentralauge!)
+      const eyeOuter = isPain ? "#ffffff" : isEnraged ? "#ff6600" : "#aa33ff";
+      const eyeMid = isPain ? "#ffffff" : isAttack ? "#ffffff" : isEnraged ? "#ffdd44" : "#00f6ff";
+      const eyePupil = "#08010f";
+
+      // Linkes & rechtes Glutauge
+      [98, 158].forEach((ex) => {
+        ellipseFill(ctx, ex, 78, 17, 11, ex < 128 ? -0.22 : 0.22, "#0c0317");
+        ellipseFill(ctx, ex, 78, 14, 8.5, ex < 128 ? -0.22 : 0.22, makeRadGrad(ctx, ex, 78, 2, 15, ["#ffffff", eyeMid, eyeOuter]));
+        ellipseFill(ctx, ex, 78, 3.5, 7.5, 0, eyePupil);
+      });
+
+      // Großes vertikales Zentralauge (Drittes Auge!)
+      ellipseFill(ctx, 128, 66, 16, 24, 0, "#080112");
+      ellipseFill(ctx, 128, 66, 13, 21, 0, isAttack
+        ? "#ffffff"
+        : makeRadGrad(ctx, 128, 66, 3, 22, ["#ffffff", eyeMid, eyeOuter, "#2a0547"])
+      );
+      ellipseFill(ctx, 128, 66, 4.5, 16, 0, eyePupil);
+      ellipseFill(ctx, 123, 58, 4.5, 6, -0.25, "#ffffff");
+
+      // Gefletschter Kiefer / Energie-Schlund
+      const jawPts = [[102, 102], [154, 102], [142, 126], [114, 126]];
+      fillPoly(ctx, jawPts, makeLinGrad(ctx, 102, 102, 154, 126, isPain ? ["#ffffff", "#ffd8ff"] : ["#261040", "#0c0318"]));
+      strokePoly(ctx, jawPts, "#070110", 2);
+      // Ober- & Unterzähne / Reißzähne
+      [110, 122, 134, 142].forEach((tx) => {
+        fillPoly(ctx, [[tx, 102], [tx + 7, 102], [tx + 3.5, 113]], isPain ? "#ffffff" : "#e8d8ff");
+      });
+      if (isAttack) {
+        ellipseFill(ctx, 128, 114, 22, 16, 0, makeRadGrad(ctx, 128, 114, 2, 22, ["#ffffff", "#ff88ff", "rgba(190,40,255,0)"]));
+      }
+
+      // Elektrische Blitze bei Wutphase (Kern-Kollaps)
+      if (isEnraged) {
+        ctx.strokeStyle = "#ffee88";
+        ctx.lineWidth = 2.2;
+        const bolts = pulseShift === 0
+          ? [[[52, 62], [36, 42], [20, 54]], [[204, 62], [222, 40], [238, 54]], [[128, 8], [118, 0]]]
+          : [[[54, 74], [28, 62], [16, 82]], [[202, 74], [228, 62], [242, 82]], [[112, 18], [100, 2]], [[144, 18], [156, 2]]];
+        bolts.forEach((b) => {
+          ctx.beginPath();
+          ctx.moveTo(b[0][0], b[0][1]);
+          for (let k = 1; k < b.length; k++) ctx.lineTo(b[k][0], b[k][1]);
+          ctx.stroke();
+        });
+      }
+
+      ctx.restore();
+    }
+
+    sp.overlord = {
+      float0: buildSpriteCanvas((ctx) => drawOverlord(ctx, "float0")),
+      float1: buildSpriteCanvas((ctx) => drawOverlord(ctx, "float1")),
+      attack: buildSpriteCanvas((ctx) => drawOverlord(ctx, "attack")),
+      enraged0: buildSpriteCanvas((ctx) => drawOverlord(ctx, "enraged0")),
+      enraged1: buildSpriteCanvas((ctx) => drawOverlord(ctx, "enraged1")),
+      pain: buildSpriteCanvas((ctx) => drawOverlord(ctx, "pain")),
+      dead: buildSpriteCanvas((ctx) => drawOverlord(ctx, "dead"))
+    };
+
     // ==================== INTERAKTIVE OBJEKTE & DEKO (256x256, EXTREM DETAILLIERT!) ====================
 
     // --- TOILETTE (256x256, plastische 3D-Keramikschüssel, Sitzring, Wasser & Spülkasten!) ---
@@ -2236,6 +2536,112 @@ window.SectorTextures = (function () {
       // Wirbelnder Kern & heller Glanzpunkt
       ellipseFill(ctx, 128, 128, 46, 46, 0, makeRadGrad(ctx, 120, 120, 4, 48, ["#ffffff", "#ccfaff", "#00d8ff", "#0055cc"]));
       ellipseFill(ctx, 118, 118, 16, 14, 0, "#ffffff");
+    }, false);
+
+    // 2b. Alien-Overlord Energiegeschoss (bedrohlicher violett-magenta-goldener Plasma-Orb!)
+    sp.overlord_orb = buildSpriteCanvas((ctx) => {
+      const rnd = seededRand(509);
+      // Äußerer violett-magenta Glut-Halo
+      ellipseFill(ctx, 128, 128, 122, 122, 0, makeRadGrad(ctx, 128, 128, 18, 122, [
+        "rgba(255,235,255,0.95)", "rgba(210,55,255,0.82)", "rgba(130,15,220,0.4)", "rgba(85,0,155,0)"
+      ]));
+      // Rotierende Energie-Ringe & gezackte Blitze
+      for (let ring = 0; ring < 2; ring++) {
+        ctx.strokeStyle = ring === 0 ? "#ff99ff" : "#ffdd66";
+        ctx.lineWidth = ring === 0 ? 5 : 3;
+        ctx.beginPath();
+        ctx.arc(128, 128, ring === 0 ? 58 : 84, ring * 1.1, ring * 1.1 + Math.PI * 1.45);
+        ctx.stroke();
+      }
+      for (let b = 0; b < 6; b++) {
+        const ang = (b * Math.PI) / 3 + (rnd() - 0.5) * 0.25;
+        ctx.strokeStyle = b % 2 === 0 ? "#ffffff" : "#ff66ff";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        let bx = 128 + Math.cos(ang) * 26;
+        let by = 128 + Math.sin(ang) * 26;
+        ctx.moveTo(bx, by);
+        for (let seg = 1; seg <= 3; seg++) {
+          const a2 = ang + (rnd() - 0.5) * 0.4;
+          bx = 128 + Math.cos(a2) * (26 + seg * 22);
+          by = 128 + Math.sin(a2) * (26 + seg * 22);
+          ctx.lineTo(bx, by);
+        }
+        ctx.stroke();
+      }
+      // Heißer gold-weißer Reaktorkern
+      ellipseFill(ctx, 128, 128, 46, 46, 0, makeRadGrad(ctx, 120, 120, 4, 48, ["#ffffff", "#fff4aa", "#ff44dd", "#5e00a8"]));
+      ellipseFill(ctx, 118, 118, 16, 14, 0, "#ffffff");
+    }, false);
+
+    // 2c. Alien-Overlord Reaktorschild-Aura (pulsierendes Energiefeld um den Endboss!)
+    sp.overlord_shield = buildSpriteCanvas((ctx) => {
+      const cx = 128, cy = 128;
+      // Weicher cyan-violetter Schimmer
+      ellipseFill(ctx, cx, cy, 118, 118, 0, makeRadGrad(ctx, cx, cy, 46, 118, [
+        "rgba(0, 225, 255, 0.04)", "rgba(0, 200, 255, 0.22)", "rgba(180, 75, 255, 0.58)", "rgba(255, 130, 255, 0.85)", "rgba(0, 120, 255, 0)"
+      ]));
+      // Sechseckige Energiefeld-Struktur
+      ctx.strokeStyle = "rgba(140, 250, 255, 0.82)";
+      ctx.lineWidth = 4;
+      for (let r = 56; r <= 108; r += 26) {
+        ctx.beginPath();
+        for (let i = 0; i <= 6; i++) {
+          const a = (i * Math.PI) / 3 + (r === 82 ? Math.PI / 6 : 0);
+          const px = cx + Math.cos(a) * r;
+          const py = cy + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+      // Äußerer greller Ring
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 104, 0, Math.PI * 2);
+      ctx.stroke();
+    }, false);
+
+    // 2d. Overlord Nova-Einschlag-Warnrune am Boden (rot-violett, damit Spieler rechtzeitig ausweichen kann!)
+    sp.strike_warn = buildSpriteCanvas((ctx) => {
+      const cx = 128, cy = 128;
+      // Glühender Warn-Kreis
+      ellipseFill(ctx, cx, cy, 118, 118, 0, makeRadGrad(ctx, cx, cy, 8, 118, [
+        "rgba(255, 255, 255, 0.85)", "rgba(255, 40, 150, 0.72)", "rgba(255, 20, 60, 0.58)", "rgba(160, 0, 140, 0)"
+      ]));
+      // Ring & Warn-Dreiecke
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 96, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = "#ff2266";
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 66, 0, Math.PI * 2);
+      ctx.stroke();
+      // 8 Warn-Zacken außen
+      ctx.strokeStyle = "#ffee66";
+      ctx.lineWidth = 4;
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * 74, cy + Math.sin(a) * 74);
+        ctx.lineTo(cx + Math.cos(a) * 112, cy + Math.sin(a) * 112);
+        ctx.stroke();
+      }
+      // Zentrales Warn-Ausrufezeichen / Blitzsymbol
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 58);
+      ctx.lineTo(cx + 42, cy + 42);
+      ctx.lineTo(cx - 42, cy + 42);
+      ctx.closePath();
+      ctx.strokeStyle = "#ffee66";
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      drawPixelText(ctx, "NOVA", cx, cy + 12, 4, "#ffffff");
     }, false);
 
     // 3. Fliegende RPG-Rakete (detaillierter Gefechtskopf, Metallzylinder, Flossen & Feuerstrahl!)

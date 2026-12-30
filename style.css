@@ -70,6 +70,10 @@ html, body {
   padding: 10px;
 }
 
+.hidden {
+  display: none !important;
+}
+
 .overlay.hidden,
 .click-hint.hidden {
   display: none;

@@ -1424,6 +1424,16 @@ window.SectorEngine = (function () {
         ctx.fillRect(0, 0, VIEW_W, VIEW_H);
       }
 
+      if (level.bossDefeatedFlash > 0) {
+        const a = Math.min(0.45, level.bossDefeatedFlash * 0.5);
+        const grad = ctx.createRadialGradient(VIEW_W * 0.5, VIEW_H * 0.5, 20, VIEW_W * 0.5, VIEW_H * 0.5, VIEW_W * 0.62);
+        grad.addColorStop(0, `rgba(255, 240, 180, ${a * 0.7})`);
+        grad.addColorStop(0.5, `rgba(190, 95, 255, ${a * 0.65})`);
+        grad.addColorStop(1, `rgba(60, 255, 165, ${a})`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      }
+
       if (!player.dead) {
         renderCrosshair(player);
       }
@@ -1497,8 +1507,111 @@ window.SectorEngine = (function () {
       }
     }
 
+    function getActiveOverlord(state) {
+      if (!state || !state.enemies) return null;
+      for (let i = 0; i < state.enemies.length; i++) {
+        const e = state.enemies[i];
+        if (e.type === "overlord" && !e.dead && (e.awakened || e.dying)) return e;
+      }
+      return null;
+    }
+
+    function renderBossHUD(state) {
+      const ov = getActiveOverlord(state);
+      if (!ov) return;
+
+      const w = 276;
+      const h = 28;
+      const x = Math.floor((VIEW_W - w) * 0.5);
+      const y = 4;
+      const t = state.level ? state.level.time : 0;
+
+      let borderCol = "#cc66ff";
+      let barCol = "#c43cff";
+      let titleCol = "#f0d8ff";
+      let statusText = "PHASE 1";
+      let statusCol = "#d8a6ff";
+
+      if (ov.dying) {
+        const blink = Math.sin(t * 22) > 0;
+        borderCol = blink ? "#ffee66" : "#ff5522";
+        barCol = "#ff9922";
+        titleCol = "#ffeeaa";
+        statusText = "KERN-KOLLAPS!";
+        statusCol = "#ffee66";
+      } else if (ov.shieldTimer > 0) {
+        const pulse = 0.78 + 0.22 * Math.sin(t * 12);
+        borderCol = "#00f0ff";
+        barCol = `rgba(0, 235, 255, ${pulse})`;
+        titleCol = "#ccffff";
+        statusText = "SCHILD AKTIV";
+        statusCol = "#55f8ff";
+      } else if (ov.phase === 3) {
+        const blink = Math.sin(t * 10) > 0 ? "#ff4411" : "#ff9922";
+        borderCol = blink;
+        barCol = blink;
+        titleCol = "#ffddaa";
+        statusText = "KERN-KOLLAPS";
+        statusCol = "#ff7755";
+      } else if (ov.phase === 2) {
+        borderCol = "#dd44ff";
+        barCol = "#e038ff";
+        titleCol = "#ffddff";
+        statusText = "PHASE 2 [WUT]";
+        statusCol = "#ff88ee";
+      }
+
+      ctx.save();
+      ctx.fillStyle = "rgba(12, 6, 20, 0.90)";
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = borderCol;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x, y, w, h);
+      ctx.strokeStyle = "rgba(255,255,255,0.16)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+
+      ctx.font = "bold 10px 'Courier New', monospace";
+      ctx.textAlign = "left";
+      ctx.fillStyle = titleCol;
+      ctx.fillText("★ ALIEN OVERLORD ★", x + 8, y + 12);
+
+      ctx.textAlign = "right";
+      ctx.fillStyle = statusCol;
+      ctx.fillText(statusText, x + w - 66, y + 12);
+      ctx.fillStyle = "#e8d8ff";
+      ctx.fillText(`${Math.ceil(ov.hp)}/${ov.maxHp}`, x + w - 8, y + 12);
+
+      // Breite HP-Leiste mit Phasen-Markierungen bei 60% und 30%
+      const barX = x + 7;
+      const barY = y + 16;
+      const barW = w - 14;
+      const barH = 8;
+      ctx.fillStyle = "#1a0c24";
+      ctx.fillRect(barX, barY, barW, barH);
+
+      const ratio = Math.max(0, Math.min(1, ov.hp / ov.maxHp));
+      ctx.fillStyle = barCol;
+      ctx.fillRect(barX, barY, Math.floor(barW * ratio), barH);
+
+      // Oberer Glanzstreifen im Balken
+      ctx.fillStyle = "rgba(255,255,255,0.28)";
+      ctx.fillRect(barX, barY, Math.floor(barW * ratio), 2);
+
+      // Phasen-Trenner bei 60% und 30%
+      ctx.fillStyle = "rgba(255,255,255,0.45)";
+      ctx.fillRect(barX + Math.floor(barW * 0.6), barY, 1, barH);
+      ctx.fillRect(barX + Math.floor(barW * 0.3), barY, 1, barH);
+
+      ctx.strokeStyle = "#4a2a66";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(barX, barY, barW, barH);
+      ctx.restore();
+    }
+
     function renderEnemyHealthBars(state) {
       const p = state.player;
+      const hasOverlordHud = !!getActiveOverlord(state);
       const dirX = Math.cos(p.dir);
       const dirY = Math.sin(p.dir);
       const planeX = -dirY * FOV_SCALE;
@@ -1509,7 +1622,7 @@ window.SectorEngine = (function () {
 
       for (let i = 0; i < state.enemies.length; i++) {
         const e = state.enemies[i];
-        if (e.dead || e._visibleToPlayer === false) continue;
+        if (e.dead || e.dying || e._visibleToPlayer === false) continue;
         const showBar = (e.hitBarTimer > 0) || (p.targetEnemy === e);
         if (!showBar) continue;
 
@@ -1528,34 +1641,50 @@ window.SectorEngine = (function () {
         const groundYView = (horizonRH + p.z * (RH / transformY)) * scaleY;
         const drawEndY = Math.floor(groundYView - (e.z || 0) * (RH / transformY) * scaleY);
         const drawStartY = Math.floor(drawEndY - spriteHView);
-        const minTopY = state.messages && state.messages.length > 0
-          ? (14 + Math.min(3, state.messages.length) * 17)
-          : (e.type === "boss" ? 30 : 22);
-        const by = Math.max(minTopY, drawStartY - 10);
+        const msgMin = hasOverlordHud
+          ? 34 + Math.min(3, (state.messages || []).length) * 15
+          : state.messages && state.messages.length > 0
+            ? (14 + Math.min(3, state.messages.length) * 17)
+            : ((e.type === "boss" || e.type === "overlord") ? 34 : 22);
+        const minTopY = Math.max(e.type === "overlord" && hasOverlordHud ? 36 : 22, msgMin);
+        const barLift = e.type === "overlord" ? 34 : 10;
+        const by = Math.max(minTopY, drawStartY - barLift);
 
         const ratio = Math.max(0, Math.min(1, e.hp / e.maxHp));
-        const label = e.type === "boss"
+        let label = e.type === "boss"
           ? (e.enraged ? "OCTABRAIN [WÜTET]" : "OCTABRAIN")
-          : e.type === "pigcop" ? "PIG COP" : "TROOPER";
+          : e.type === "overlord"
+            ? (e.shieldTimer > 0 ? "OVERLORD [SCHILD]" : e.phase === 3 ? "OVERLORD [KOLLAPS]" : "ALIEN OVERLORD")
+            : e.type === "pigcop" ? "PIG COP" : "TROOPER";
 
+        const isBossType = e.type === "boss" || e.type === "overlord";
         ctx.font = "bold 10px 'Courier New', monospace";
         ctx.textAlign = "center";
         const lw = ctx.measureText(label).width + 6;
         const boxW = Math.max(barW, lw);
-        const boxX = Math.floor(screenX - boxW * 0.5);
+        const maxRightX = state.showMap ? VIEW_W - 174 : VIEW_W - 8;
+        const boxX = Math.max(6, Math.min(maxRightX - boxW, Math.floor(screenX - boxW * 0.5)));
+        const barCenterX = boxX + boxW * 0.5;
+
+        const borderC = e.type === "overlord" && e.shieldTimer > 0 ? "#00f0ff" : e.enraged ? "#ff33aa" : "#3a2226";
+        const fillC = e.type === "overlord" && e.shieldTimer > 0
+          ? "#00e5ff"
+          : e.enraged
+            ? (e.type === "overlord" && e.phase === 3 ? "#ff5522" : "#ff22aa")
+            : ratio > 0.5 ? "#ff3b30" : ratio > 0.25 ? "#ff9900" : "#ff1111";
 
         ctx.fillStyle = "rgba(10, 8, 12, 0.88)";
         ctx.fillRect(boxX - 2, by - 1, boxW + 4, 7);
-        ctx.strokeStyle = e.enraged ? "#ff33aa" : "#3a2226";
+        ctx.strokeStyle = borderC;
         ctx.lineWidth = 1;
         ctx.strokeRect(boxX - 2, by - 1, boxW + 4, 7);
-        ctx.fillStyle = e.enraged ? "#ff22aa" : ratio > 0.5 ? "#ff3b30" : ratio > 0.25 ? "#ff9900" : "#ff1111";
+        ctx.fillStyle = fillC;
         ctx.fillRect(boxX, by + 1, Math.floor(boxW * ratio), 3);
 
         ctx.fillStyle = "rgba(10, 8, 12, 0.82)";
-        ctx.fillRect(Math.floor(screenX - lw * 0.5), by - 14, lw, 11);
-        ctx.fillStyle = e.enraged ? "#ff99dd" : "#ffe8d6";
-        ctx.fillText(label, screenX, by - 5);
+        ctx.fillRect(Math.floor(barCenterX - lw * 0.5), by - 14, lw, 11);
+        ctx.fillStyle = e.type === "overlord" && e.shieldTimer > 0 ? "#aefaff" : e.enraged ? "#ffbbdd" : "#ffe8d6";
+        ctx.fillText(label, barCenterX, by - 5);
       }
     }
 
@@ -1703,6 +1832,8 @@ window.SectorEngine = (function () {
 
     function renderOverlays(state) {
       const p = state.player;
+      const hasOverlordHud = !!getActiveOverlord(state);
+      const msgStartY = hasOverlordHud ? 34 : 8;
 
       ctx.textAlign = "left";
       ctx.font = "bold 12px 'Courier New', monospace";
@@ -1713,9 +1844,9 @@ window.SectorEngine = (function () {
         ctx.save();
         ctx.globalAlpha = alpha;
         ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
-        ctx.fillRect(8, 8 + i * 17, ctx.measureText(msg.text).width + 10, 16);
+        ctx.fillRect(8, msgStartY + i * 17, ctx.measureText(msg.text).width + 10, 16);
         ctx.fillStyle = msg.color || "#f2e6c9";
-        ctx.fillText(msg.text, 13, 20 + i * 17);
+        ctx.fillText(msg.text, 13, msgStartY + 12 + i * 17);
         ctx.restore();
       }
 
@@ -1830,8 +1961,16 @@ window.SectorEngine = (function () {
       for (let i = 0; i < state.enemies.length; i++) {
         const e = state.enemies[i];
         if (e.dead) continue;
-        ctx.fillStyle = e.type === "boss" ? "#ff00aa" : "#ff3333";
-        ctx.fillRect(x0 + e.x * cellSize - enR, y0 + e.y * cellSize - enR, enR * 2, enR * 2);
+        if (e.type === "overlord") {
+          const or = enR * 1.65;
+          ctx.fillStyle = (Math.floor((level.time || 0) * 8) % 2 === 0) ? "#ff44ff" : "#ffbb33";
+          ctx.fillRect(x0 + e.x * cellSize - or, y0 + e.y * cellSize - or, or * 2, or * 2);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(x0 + e.x * cellSize - 1, y0 + e.y * cellSize - 1, 2, 2);
+        } else {
+          ctx.fillStyle = e.type === "boss" ? "#ff00aa" : "#ff3333";
+          ctx.fillRect(x0 + e.x * cellSize - enR, y0 + e.y * cellSize - enR, enR * 2, enR * 2);
+        }
       }
 
       const px = x0 + state.player.x * cellSize;
@@ -1860,6 +1999,7 @@ window.SectorEngine = (function () {
       }
       renderHUD(state);
       if (!state.previewMode) {
+        renderBossHUD(state);
         renderOverlays(state);
       }
     }

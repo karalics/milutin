@@ -3,7 +3,8 @@ window.SectorGame = (function () {
   const ENEMY_SPECS = {
     trooper: { hp: 45, speed: 1.65, radius: 0.3, scale: 0.86, score: 100, isPig: false },
     pigcop: { hp: 85, speed: 1.42, radius: 0.34, scale: 0.92, score: 200, isPig: true },
-    boss: { hp: 240, speed: 1.18, radius: 0.42, scale: 1.05, score: 1000, isPig: false }
+    boss: { hp: 240, speed: 1.18, radius: 0.42, scale: 1.05, score: 1000, isPig: false },
+    overlord: { hp: 420, speed: 1.28, radius: 0.48, scale: 1.26, score: 2500, isPig: false }
   };
 
   function createGame(callbacks) {
@@ -96,7 +97,18 @@ window.SectorGame = (function () {
           dodgeDirY: 0,
           knockbackX: 0,
           knockbackY: 0,
-          z: e.type === "boss" ? 0.25 : 0
+          z: (e.type === "boss" || e.type === "overlord") ? 0.24 : 0,
+          // Endboss-spezifische Felder (Alien Overlord in Level 2)
+          awakened: false,
+          phase: 1,
+          shieldTimer: 0,
+          shieldCooldown: 5.0,
+          shieldSfxCooldown: 0,
+          minionsSummoned: false,
+          dying: false,
+          dyingTimer: 0,
+          dyingExplodeTick: 0,
+          chargeKind: "fan"
         };
       });
 
@@ -131,7 +143,9 @@ window.SectorGame = (function () {
         objects,
         pickups,
         projectiles: [],
+        strikes: [],
         effects: [], // Explosionen, Blutspritzer, Leichen, Partikel
+        bossDefeatedFlash: 0,
         messages: [],
         sectorLine: "",
         sectorLineTimer: 0,
@@ -224,7 +238,7 @@ window.SectorGame = (function () {
       // 3. Lebende Gegner
       for (let i = 0; i < state.enemies.length; i++) {
         const e = state.enemies[i];
-        if (e.dead || e === ignoreEntity) continue;
+        if (e.dead || e.dying || e === ignoreEntity) continue;
         const dx = x - e.x;
         const dy = y - e.y;
         const minDist = radius + e.radius;
@@ -384,7 +398,10 @@ window.SectorGame = (function () {
           if (o.type === "toilet") label = "[E] Toilette benutzen";
           else if (o.type === "jukebox") label = "[E] Jukebox anwerfen";
           else if (o.type === "console") label = o.active ? "[E] Konsole prüfen" : "[E] Schalter betätigen";
-          else if (o.type === "exit_terminal") label = "[E] EXIT — LEVEL BEENDEN";
+          else if (o.type === "exit_terminal") {
+            const bossLiving = state.enemies.some((e) => (e.type === "boss" || e.type === "overlord") && !e.dead);
+            label = bossLiving ? "[E] EXIT — GESPERRT (BOSS LEBT)" : "[E] EXIT — LEVEL BEENDEN";
+          }
           best = { kind: "object", obj: o, label };
         }
       }
@@ -453,10 +470,13 @@ window.SectorGame = (function () {
           addMessage("Terminal ist bereits aktiv.", "#b8c4d4", 2.0);
         }
       } else if (o.type === "exit_terminal") {
-        const bossAlive = state.enemies.some((e) => e.type === "boss" && !e.dead);
-        if (bossAlive) {
+        const activeBoss = state.enemies.find((e) => (e.type === "boss" || e.type === "overlord") && !e.dead);
+        if (activeBoss) {
           window.SectorAudio.playLocked();
-          addMessage("ZUGANG VERWEIGERT — BESIEGE ERST DEN OCTABRAIN!", "#ff4444", 3.5);
+          const msg = activeBoss.type === "overlord"
+            ? "ZUGANG VERWEIGERT — BESIEGE DEN ALIEN OVERLORD!"
+            : "ZUGANG VERWEIGERT — BESIEGE ERST DEN OCTABRAIN!";
+          addMessage(msg, "#ff4444", 3.5);
         } else {
           triggerLevelWin();
         }
@@ -603,7 +623,7 @@ window.SectorGame = (function () {
 
           // Perpendikular-Abstand zum Strahl
           const perp = Math.abs(vx * rdy - vy * rdx);
-          const hitRadius = e.radius * 1.5;
+          const hitRadius = e.type === "overlord" ? 0.88 : e.radius * 1.5;
           if (perp <= hitRadius) {
             maxD = proj;
             hitSomething = true;
@@ -818,10 +838,152 @@ window.SectorGame = (function () {
     }
 
     let lastWallHitSfxTime = -1;
+    let lastShieldDeflectSfxTime = -1;
+
+    function summonOverlordGuards(overlord) {
+      const ba = state.level.bossArena || { x1: 23.6, y1: 1.8, x2: 32.2, y2: 10.6 };
+      const p = state.player;
+      // 8 garantierte freie Positionen im Alien Reactor Dom (abseits von Säulen, Fässern & Terminal!)
+      const spawns = [
+        { x: 27.4, y: 3.0 },
+        { x: 27.4, y: 9.4 },
+        { x: 24.8, y: 3.8 },
+        { x: 24.8, y: 8.2 },
+        { x: 30.4, y: 3.8 },
+        { x: 30.4, y: 8.2 },
+        { x: 28.2, y: 2.6 },
+        { x: 28.2, y: 9.4 }
+      ];
+      let added = 0;
+      const baseId = state.enemies.length + 10;
+      for (let i = 0; i < spawns.length && added < 2; i++) {
+        const sp = spawns[i];
+        if (sp.x < ba.x1 + 0.3 || sp.x > ba.x2 - 0.3 || sp.y < ba.y1 + 0.3 || sp.y > ba.y2 - 0.3) continue;
+        if (Math.hypot(sp.x - p.x, sp.y - p.y) < 2.2) continue;
+        if (Math.hypot(sp.x - overlord.x, sp.y - overlord.y) < 1.5) continue;
+        if (collidesWithWorld(sp.x, sp.y, 0.34, null)) continue;
+        const spec = ENEMY_SPECS.trooper;
+        state.enemies.push({
+          id: baseId + added,
+          type: "trooper",
+          summonedByBoss: true,
+          x: sp.x,
+          y: sp.y,
+          radius: spec.radius,
+          scale: spec.scale,
+          hp: spec.hp,
+          maxHp: spec.hp,
+          speed: spec.speed * 1.08,
+          dead: false,
+          state: "chase",
+          alerted: true,
+          wakeDelay: 0,
+          attackCooldown: 1.0,
+          animTimer: Math.random() * 2,
+          painTimer: 0,
+          hitBarTimer: 0,
+          _visibleToPlayer: false,
+          flashWhite: false,
+          deathTimer: 0,
+          attackFlash: 0,
+          chargeFlash: 0,
+          windupTimer: 0,
+          chargeTimer: 0,
+          attackPattern: added % 2,
+          burstLeft: 0,
+          burstTimer: 0,
+          strafeDir: added === 0 ? 1 : -1,
+          strafeTimer: 0.9,
+          orbitDir: 1,
+          lastSeenX: p.x,
+          lastSeenY: p.y,
+          enraged: false,
+          blinkCooldown: 7.5,
+          blinkFlash: 0,
+          dodgeTimer: 0,
+          dodgeDirX: 0,
+          dodgeDirY: 0,
+          knockbackX: 0,
+          knockbackY: 0,
+          z: 0
+        });
+        spawnBurst(sp.x, sp.y, "#cc44ff", 10);
+        spawnSparkFlash(sp.x, sp.y, 0.35);
+        added++;
+      }
+    }
+
+    function spawnNovaStrike(tx, ty, warnTime, radius, dmg) {
+      const ba = state.level.bossArena || { x1: 24.0, y1: 2.0, x2: 31.8, y2: 10.2 };
+      const cx = Math.max(ba.x1 + 0.6, Math.min(ba.x2 - 0.6, tx));
+      const cy = Math.max(ba.y1 + 0.6, Math.min(ba.y2 - 0.6, ty));
+      if (isSolidCell(Math.floor(cx), Math.floor(cy), false)) return;
+      state.strikes.push({
+        x: cx,
+        y: cy,
+        timer: warnTime || 1.15,
+        maxTimer: warnTime || 1.15,
+        radius: radius || 1.65,
+        dmg: dmg || 28
+      });
+    }
+
+    function updateOverlordPhase(e) {
+      if (e.type !== "overlord" || e.dead || e.dying || e.hp <= 0) return;
+      const p = state.player;
+
+      if (e.hp <= e.maxHp * 0.6 && e.phase < 2) {
+        e.phase = 2;
+        e.enraged = true;
+        e.state = "chase";
+        e.chargeTimer = 0;
+        e.shieldTimer = 2.4;
+        e.shieldCooldown = 8.5;
+        window.SectorAudio.playOverlordRoar(getStereoPan(e.x, e.y));
+        window.SectorAudio.playShieldUp(getStereoPan(e.x, e.y));
+        addMessage("ALIEN OVERLORD [PHASE 2]: SCHILD AKTIV & VERSTÄRKUNG!", "#00f0ff", 4.0);
+        spawnBurst(e.x, e.y, "#00f0ff", 18);
+        spawnBurst(e.x, e.y, "#cc44ff", 14);
+        spawnSparkFlash(e.x, e.y, 0.5);
+        pShake(0.58);
+        if (!e.minionsSummoned) {
+          e.minionsSummoned = true;
+          summonOverlordGuards(e);
+        }
+      } else if (e.hp <= e.maxHp * 0.3 && e.phase < 3) {
+        e.phase = 3;
+        e.enraged = true;
+        e.state = "chase";
+        e.shieldTimer = 0;
+        e.chargeTimer = 0;
+        e.attackCooldown = Math.min(e.attackCooldown, 0.5);
+        window.SectorAudio.playOverlordRoar(getStereoPan(e.x, e.y));
+        addMessage("ALIEN OVERLORD [KERN-KOLLAPS]!", "#ff5522", 3.8);
+        spawnBurst(e.x, e.y, "#ff4422", 20);
+        spawnBurst(e.x, e.y, "#ffdd44", 14);
+        spawnSparkFlash(e.x, e.y, 0.55);
+        pShake(0.72);
+      }
+    }
 
     function damageEnemy(e, dmg, isHeavyHit) {
-      if (e.dead) return;
+      if (e.dead || e.dying) return;
       const wasAlerted = e.alerted;
+
+      // Overlord-Reaktorschild reduziert eingehenden Schaden um 60%!
+      if (e.type === "overlord") {
+        e.awakened = true;
+        if (e.shieldTimer > 0) {
+          dmg = Math.max(1, Math.round(dmg * 0.4));
+          spawnSparkFlash(e.x + (Math.random() - 0.5) * 0.4, e.y + (Math.random() - 0.5) * 0.4, 0.34);
+          spawnBurst(e.x, e.y, "#55f6ff", 6);
+          if (state.level.time - lastShieldDeflectSfxTime > 0.14) {
+            lastShieldDeflectSfxTime = state.level.time;
+            window.SectorAudio.playShieldDeflect(getStereoPan(e.x, e.y));
+          }
+        }
+      }
+
       e.hp -= dmg;
       e.alerted = true;
       e.lastSeenX = state.player.x;
@@ -829,11 +991,13 @@ window.SectorGame = (function () {
       e.hitBarTimer = 2.6;
       e.burstLeft = 0;
 
-      const triggerPain = isHeavyHit || dmg >= 22 || Math.random() < 0.35;
+      const triggerPain = e.type === "overlord"
+        ? (isHeavyHit || (e.shieldTimer <= 0 && Math.random() < 0.28))
+        : (isHeavyHit || dmg >= 22 || Math.random() < 0.35);
       if (triggerPain) {
         e.flashWhite = true;
-        e.painTimer = e.type === "boss" ? 0.1 : 0.15;
-        e.state = "pain";
+        e.painTimer = (e.type === "boss" || e.type === "overlord") ? 0.1 : 0.15;
+        if (e.type !== "overlord") e.state = "pain";
       }
       state.player.hitMarkerTimer = 0.22;
 
@@ -849,20 +1013,47 @@ window.SectorGame = (function () {
         spawnBurst(e.x, e.y, "#00f0ff", 16);
         spawnSparkFlash(e.x, e.y, 0.45);
         pShake(0.45);
+      } else if (e.type === "overlord") {
+        updateOverlordPhase(e);
       }
 
       // Treffer-Funken & Blut-Partikel
-      spawnSparkFlash(e.x, e.y, 0.2);
-      spawnBurst(e.x, e.y, "#c91422", 7);
+      if (!(e.type === "overlord" && e.shieldTimer > 0)) {
+        spawnSparkFlash(e.x, e.y, 0.2);
+        spawnBurst(e.x, e.y, e.type === "overlord" ? "#d944ff" : "#c91422", 7);
+      }
 
       if (e.hp <= 0) {
         killEnemy(e);
       } else {
-        window.SectorAudio.playEnemyHit(getStereoPan(e.x, e.y));
+        if (!(e.type === "overlord" && e.shieldTimer > 0)) {
+          window.SectorAudio.playEnemyHit(getStereoPan(e.x, e.y));
+        }
       }
     }
 
     function killEnemy(e) {
+      if (e.type === "overlord") {
+        // Spektakuläre Kern-Kollaps-Todessequenz (~2.1s) vor Freischaltung des Exit-Terminals!
+        e.hp = 0;
+        e.dying = true;
+        e.dyingTimer = 2.1;
+        e.dyingExplodeTick = 0.05;
+        e.shieldTimer = 0;
+        e.chargeTimer = 0;
+        e.burstLeft = 0;
+        e.flashWhite = true;
+        // Alle aktiven Nova-Bodenangriffe sofort entschärfen
+        for (let k = 0; k < state.strikes.length; k++) {
+          spawnBurst(state.strikes[k].x, state.strikes[k].y, "#cc55ff", 8);
+        }
+        state.strikes.length = 0;
+        window.SectorAudio.playOverlordDeath(getStereoPan(e.x, e.y));
+        addMessage("ALIEN OVERLORD: REAKTORKERN BRICHT ZUSAMMEN!", "#ffbb33", 2.8);
+        pShake(0.65);
+        return;
+      }
+
       e.dead = true;
       e.hp = 0;
       e.deathTimer = 0.8;
@@ -947,24 +1138,26 @@ window.SectorGame = (function () {
       });
     }
 
-    function spawnEnemyProjectile(e, angle, isOcta, speedMult, silent) {
-      const baseSpd = isOcta ? 5.0 : e.type === "pigcop" ? 5.4 : 4.4;
+    function spawnEnemyProjectile(e, angle, isOcta, speedMult, silent, isOverlord) {
+      const baseSpd = isOverlord ? 5.4 : isOcta ? 5.0 : e.type === "pigcop" ? 5.4 : 4.4;
       const speed = baseSpd * (speedMult || 1.0);
-      const isPellet = e.type === "pigcop" && !isOcta;
+      const isPellet = e.type === "pigcop" && !isOcta && !isOverlord;
       state.projectiles.push({
         owner: "enemy",
-        type: isOcta ? "octaball" : "plasma_ball",
-        x: e.x + Math.cos(angle) * 0.4,
-        y: e.y + Math.sin(angle) * 0.4,
+        type: isOverlord ? "overlord_orb" : isOcta ? "octaball" : "plasma_ball",
+        x: e.x + Math.cos(angle) * 0.45,
+        y: e.y + Math.sin(angle) * 0.45,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        z: isOcta ? 0.34 : isPellet ? 0.3 : 0.28,
-        scale: isOcta ? 0.22 : isPellet ? 0.11 : 0.16,
-        dmg: isOcta ? 18 : isPellet ? 7 : 12,
-        life: 4.0
+        z: isOverlord ? 0.36 : isOcta ? 0.34 : isPellet ? 0.3 : 0.28,
+        scale: isOverlord ? 0.27 : isOcta ? 0.22 : isPellet ? 0.11 : 0.16,
+        dmg: isOverlord ? 17 : isOcta ? 18 : isPellet ? 7 : 12,
+        life: 4.2
       });
       if (!silent) {
-        if (isOcta) {
+        if (isOverlord) {
+          window.SectorAudio.playOverlordOrb(getStereoPan(e.x, e.y));
+        } else if (isOcta) {
           window.SectorAudio.playOctaball(getStereoPan(e.x, e.y));
         } else if (isPellet) {
           window.SectorAudio.playShotgun(getStereoPan(e.x, e.y));
@@ -1293,8 +1486,8 @@ window.SectorGame = (function () {
           continue;
         }
 
-        // Ausweichen vor nahen Spieler-Raketen!
-        if (e.type !== "boss" && e.alerted && projectiles.length > 0) {
+        // Ausweichen vor nahen Spieler-Raketen (nicht bei großen Bossen!)
+        if (e.type !== "boss" && e.type !== "overlord" && e.alerted && projectiles.length > 0) {
           for (let k = 0; k < projectiles.length; k++) {
             const pr = projectiles[k];
             if (pr.owner === "player" && pr.type === "rocket") {
@@ -1329,8 +1522,19 @@ window.SectorGame = (function () {
           e.state = "chase";
           e.lastSeenX = p.x;
           e.lastSeenY = p.y;
-          window.SectorAudio.playEnemyAlert(e.type === "pigcop", getStereoPan(e.x, e.y));
-          alertNearbyEnemies(e, 6.2);
+          if (e.type === "overlord") {
+            e.awakened = true;
+            e.attackCooldown = 1.1;
+            e.shieldCooldown = 4.5;
+            window.SectorAudio.playOverlordRoar(getStereoPan(e.x, e.y));
+            pShake(0.55);
+            addMessage("ENDBOSS: DER ALIEN OVERLORD IST ERWACHT!", "#ff55ff", 4.2);
+            saySector("Time to take out the trash!");
+            spawnBurst(e.x, e.y, "#cc44ff", 18);
+          } else {
+            window.SectorAudio.playEnemyAlert(e.type === "pigcop", getStereoPan(e.x, e.y));
+            alertNearbyEnemies(e, 6.2);
+          }
         }
 
         if (!e.alerted || p.dead) continue;
@@ -1470,6 +1674,152 @@ window.SectorGame = (function () {
           continue;
         }
 
+        // ==================== ALIEN OVERLORD ENDBOSS KI (3 PHASEN!) ====================
+        if (e.type === "overlord") {
+          if (!e.awakened) {
+            e.awakened = true;
+            window.SectorAudio.playOverlordRoar(getStereoPan(e.x, e.y));
+            pShake(0.55);
+            addMessage("ENDBOSS: DER ALIEN OVERLORD IST ERWACHT!", "#ff55ff", 4.2);
+            spawnBurst(e.x, e.y, "#cc44ff", 16);
+          }
+
+          // Sicherheits-Check für Phasenübergänge (Phase 2 <60%, Phase 3 <30%)
+          updateOverlordPhase(e);
+
+          // Reaktorschild (nur in Phase 2 zwischen 30% und 60% HP)
+          if (e.phase === 2) {
+            if (e.shieldTimer > 0) {
+              e.shieldTimer -= dt;
+            } else {
+              e.shieldCooldown -= dt;
+              if (e.shieldCooldown <= 0) {
+                e.shieldTimer = 2.4;
+                e.shieldCooldown = 8.8;
+                window.SectorAudio.playShieldUp(getStereoPan(e.x, e.y));
+                spawnBurst(e.x, e.y, "#00f0ff", 14);
+                spawnSparkFlash(e.x, e.y, 0.42);
+              }
+            }
+          } else {
+            e.shieldTimer = 0;
+          }
+
+          // Auflade-Phase (Telegraphing für Fächer, Radialwelle oder Nova-Bodeneinschlag!)
+          if (e.chargeTimer > 0) {
+            e.chargeTimer -= dt;
+            e.chargeFlash = 0.14;
+            if (e.chargeTimer <= 0) {
+              e.attackFlash = 0.30;
+              const aim = Math.atan2(dy, dx);
+              const pPhase = e.phase;
+              const pat = e.attackPattern;
+
+              if (pPhase === 1) {
+                if (e.chargeKind === "nova") {
+                  spawnNovaStrike(p.x, p.y, 1.15, 1.65, 28);
+                } else {
+                  for (let f = -1; f <= 1; f++) {
+                    spawnEnemyProjectile(e, aim + f * 0.22, true, 1.12, f !== 0, true);
+                  }
+                }
+              } else if (pPhase === 2) {
+                if (e.chargeKind === "nova") {
+                  const perpX = -Math.sin(p.dir);
+                  const perpY = Math.cos(p.dir);
+                  spawnNovaStrike(p.x, p.y, 1.05, 1.7, 30);
+                  spawnNovaStrike(p.x + perpX * 1.25, p.y + perpY * 1.25, 1.15, 1.5, 26);
+                } else if (e.chargeKind === "radial") {
+                  for (let rIdx = 0; rIdx < 6; rIdx++) {
+                    const ra = aim + (rIdx * Math.PI * 2) / 6;
+                    spawnEnemyProjectile(e, ra, true, 1.05, rIdx !== 0, true);
+                  }
+                } else {
+                  for (let f = -2; f <= 2; f++) {
+                    spawnEnemyProjectile(e, aim + f * 0.2, true, 1.18, f !== 0, true);
+                  }
+                }
+              } else {
+                // Phase 3: KERN-KOLLAPS (maximale Feuerkraft!)
+                if (e.chargeKind === "nova") {
+                  const perpX = -Math.sin(p.dir);
+                  const perpY = Math.cos(p.dir);
+                  spawnNovaStrike(p.x, p.y, 0.9, 1.78, 34);
+                  spawnNovaStrike(p.x - perpX * 1.35, p.y - perpY * 1.35, 1.02, 1.6, 30);
+                } else if (e.chargeKind === "radial") {
+                  for (let rIdx = 0; rIdx < 8; rIdx++) {
+                    const ra = aim + (rIdx * Math.PI * 2) / 8;
+                    spawnEnemyProjectile(e, ra, true, 1.22, rIdx !== 0, true);
+                  }
+                } else {
+                  for (let f = -2; f <= 2; f++) {
+                    spawnEnemyProjectile(e, aim + f * 0.19, true, 1.34, f !== 0, true);
+                  }
+                }
+              }
+
+              e.attackPattern++;
+              e.state = "attack";
+              e.attackCooldown = pPhase === 3 ? 1.0 : pPhase === 2 ? 1.32 : 1.62;
+            }
+            continue;
+          }
+
+          // Overlord startet Aufladung bei Sichtkontakt
+          if (los && dist < 12.5 && e.attackCooldown <= 0) {
+            if (e.phase === 1) {
+              e.chargeKind = (e.attackPattern % 2 === 0) ? "fan" : "nova";
+            } else if (e.phase === 2) {
+              const m = e.attackPattern % 3;
+              e.chargeKind = m === 0 ? "fan" : m === 1 ? "nova" : "radial";
+            } else {
+              const m = e.attackPattern % 3;
+              e.chargeKind = m === 0 ? "radial" : m === 1 ? "nova" : "fan";
+            }
+            e.state = "charge";
+            e.chargeTimer = e.phase === 3 ? 0.36 : e.phase === 2 ? 0.46 : 0.54;
+            e.chargeFlash = 0.20;
+            if (e.chargeKind === "nova") {
+              window.SectorAudio.playStrikeWarn(getStereoPan(e.x, e.y));
+            } else {
+              window.SectorAudio.playBossCharge(getStereoPan(e.x, e.y));
+            }
+            continue;
+          }
+
+          // Overlord schwebt imposant im Alien Reactor Dom & hält Abstand (~3.2..7.2)
+          e.state = "strafe";
+          if (e.strafeTimer <= 0) {
+            e.orbitDir = Math.random() < 0.5 ? -1 : 1;
+            e.strafeTimer = 1.1 + Math.random() * 1.3;
+          }
+          const ba = state.level.bossArena || { x1: 23.6, y1: 1.8, x2: 32.2, y2: 10.6 };
+          const bossSpd = e.speed * (e.phase === 3 ? 1.42 : e.phase === 2 ? 1.22 : 1.05);
+          let mvx = sepX;
+          let mvy = sepY;
+          if (los) {
+            const nx = dx / Math.max(0.01, dist);
+            const ny = dy / Math.max(0.01, dist);
+            const perpX = -ny * e.orbitDir;
+            const perpY = nx * e.orbitDir;
+            const radial = dist > 7.2 ? 0.68 : dist < 3.2 ? -0.58 : 0.06;
+            mvx += (nx * radial + perpX * 0.72) * bossSpd * dt;
+            mvy += (ny * radial + perpY * 0.72) * bossSpd * dt;
+            if (e.y + mvy > ba.y2 - 1.1 && mvy > 0) mvy = -mvy;
+            if (e.y + mvy < ba.y1 + 0.5 && mvy < 0) mvy = -mvy;
+            if (e.x + mvx < ba.x1 + 0.6 && mvx < 0) mvx = -mvx;
+            if (e.x + mvx > ba.x2 - 0.6 && mvx > 0) mvx = -mvx;
+            const ox = e.x, oy = e.y;
+            moveEntity(e, mvx, mvy, e);
+            if (Math.hypot(e.x - ox, e.y - oy) < 0.002) {
+              e.orbitDir = -e.orbitDir;
+            }
+          } else {
+            moveEntity(e, mvx, mvy, e);
+          }
+          continue;
+        }
+
         // ==================== ASSAULT TROOPER KI (AGIL, STRAFE, 2ER-BURST, KITING) ====================
         if (e.type === "trooper") {
           const attackRange = 9.2;
@@ -1598,15 +1948,16 @@ window.SectorGame = (function () {
           if (pr.type === "rocket") {
             triggerExplosion(pr.x - pr.vx * 0.04, pr.y - pr.vy * 0.04, pr.splashRadius, pr.dmg, true);
           } else {
-            spawnBurst(pr.x, pr.y, pr.type === "octaball" ? "#00ffff" : "#ff5500", 4);
+            spawnBurst(pr.x, pr.y, pr.type === "overlord_orb" ? "#dd44ff" : pr.type === "octaball" ? "#00ffff" : "#ff5500", 4);
           }
         }
 
         if (!remove && pr.owner === "player") {
           for (let j = 0; j < state.enemies.length; j++) {
             const e = state.enemies[j];
-            if (e.dead) continue;
-            if (Math.hypot(e.x - pr.x, e.y - pr.y) < e.radius + 0.25) {
+            if (e.dead || e.dying) continue;
+            const hitDist = e.type === "overlord" ? 0.88 : e.radius + 0.25;
+            if (Math.hypot(e.x - pr.x, e.y - pr.y) < hitDist) {
               remove = true;
               triggerExplosion(pr.x, pr.y, pr.splashRadius, pr.dmg, true);
               break;
@@ -1626,10 +1977,10 @@ window.SectorGame = (function () {
           }
         } else if (!remove && pr.owner === "enemy") {
           const p = state.player;
-          if (!p.dead && Math.hypot(p.x - pr.x, p.y - pr.y) < p.radius + 0.28) {
+          if (!p.dead && Math.hypot(p.x - pr.x, p.y - pr.y) < p.radius + (pr.type === "overlord_orb" ? 0.34 : 0.28)) {
             remove = true;
             damagePlayerFn(pr.dmg);
-            spawnBurst(pr.x, pr.y, pr.type === "octaball" ? "#00ffff" : "#ff4400", 6);
+            spawnBurst(pr.x, pr.y, pr.type === "overlord_orb" ? "#ee44ff" : pr.type === "octaball" ? "#00ffff" : "#ff4400", 6);
           } else {
             for (let j = 0; j < state.objects.length; j++) {
               const o = state.objects[j];
@@ -1645,6 +1996,45 @@ window.SectorGame = (function () {
         }
 
         if (remove) state.projectiles.splice(i, 1);
+      }
+    }
+
+    // Aktive Overlord Nova-Bodenangriffe (Warnrune -> Detonation!)
+    function updateStrikes(dt) {
+      if (!state.strikes.length) return;
+      const p = state.player;
+      for (let i = state.strikes.length - 1; i >= 0; i--) {
+        const st = state.strikes[i];
+        st.timer -= dt;
+        if (st.timer <= 0) {
+          state.strikes.splice(i, 1);
+          window.SectorAudio.playNovaBlast(getStereoPan(st.x, st.y));
+          spawnExplosionVisual(st.x, st.y, false);
+          spawnExplosionVisual(st.x, st.y, true);
+          spawnBurst(st.x, st.y, "#ff33cc", 16);
+          spawnBurst(st.x, st.y, "#00f0ff", 12);
+          spawnGroundDecal(st.x, st.y, "scorch", 45);
+
+          const pd = Math.hypot(p.x - st.x, p.y - st.y);
+          if (pd < st.radius + 1.4) {
+            pShake(Math.max(p.shake, 0.62 * (1 - pd / (st.radius + 1.4))));
+          }
+          if (!p.dead && pd < st.radius) {
+            const dmg = Math.round(st.dmg * (1 - (pd / st.radius) * 0.45));
+            if (dmg > 2) {
+              damagePlayerFn(dmg);
+              addMessage("REAKTOR-NOVA GETROFFEN!", "#ff44aa", 1.6);
+            }
+          }
+          // Nahe Fässer durch Nova-Druckwelle auslösen
+          for (let j = 0; j < state.objects.length; j++) {
+            const o = state.objects[j];
+            if (o.dead || (o.type !== "barrel" && o.type !== "toxic_barrel")) continue;
+            if (Math.hypot(o.x - st.x, o.y - st.y) < st.radius + 0.5) {
+              damageObject(o, 40);
+            }
+          }
+        }
       }
     }
 
@@ -2022,28 +2412,80 @@ window.SectorGame = (function () {
         }
       }
 
+      // 2b. Telegrafierte Overlord Nova-Bodenangriffe (kompakte Warn-Bake am Boden, verdeckt die Sicht nicht!)
+      for (let i = 0; i < state.strikes.length; i++) {
+        const st = state.strikes[i];
+        const urgency = 1 - Math.max(0, st.timer / st.maxTimer);
+        const pulse = 0.42 + urgency * 0.16 + Math.sin(state.level.time * (14 + urgency * 16)) * 0.05;
+        arr.push({
+          x: st.x,
+          y: st.y,
+          z: 0.04,
+          scale: pulse,
+          canvas: sprites.strike_warn,
+          fullbright: true
+        });
+      }
+
       // 3. Aktive Gegner
       for (let i = 0; i < state.enemies.length; i++) {
         const e = state.enemies[i];
         if (e.dead) continue;
         let frame;
-        if (e.attackFlash > 0) frame = sprites[e.type].attack;
+        if (e.type === "overlord") {
+          if (e.dying) {
+            frame = e.flashWhite
+              ? sprites.overlord.pain
+              : (Math.floor(e.animTimer * 8) % 2 === 0 ? sprites.overlord.enraged0 : sprites.overlord.enraged1);
+          } else if (e.flashWhite) {
+            frame = sprites.overlord.pain;
+          } else if (e.attackFlash > 0) {
+            frame = sprites.overlord.attack;
+          } else if (e.enraged) {
+            frame = Math.floor(e.animTimer * 5.5) % 2 === 0 ? sprites.overlord.enraged0 : sprites.overlord.enraged1;
+          } else {
+            frame = Math.floor(e.animTimer * 4) % 2 === 0 ? sprites.overlord.float0 : sprites.overlord.float1;
+          }
+        } else if (e.attackFlash > 0) frame = sprites[e.type].attack;
         else if (e.type === "boss") frame = Math.floor(e.animTimer * 4) % 2 === 0 ? sprites.boss.float0 : sprites.boss.float1;
         else frame = Math.floor(e.animTimer * 5) % 2 === 0 ? sprites[e.type].walk0 : sprites[e.type].walk1;
 
-        const eZ = e.type === "boss" ? 0.22 + Math.sin(e.animTimer * 3) * 0.05 : 0;
+        const eZ = e.type === "overlord"
+          ? 0.22 + Math.sin(e.animTimer * 3.2) * 0.055
+          : e.type === "boss" ? 0.22 + Math.sin(e.animTimer * 3) * 0.05 : 0;
         arr.push({
           x: e.x,
           y: e.y,
           z: eZ,
           scale: e.scale,
           canvas: frame,
-          flashWhite: e.flashWhite,
-          fullbright: false
+          flashWhite: e.type === "overlord" && !e.dying ? false : e.flashWhite,
+          fullbright: e.type === "overlord" && e.dying
         });
 
-        // Boss-Auflade-Energie-Orb / Blink-Blitz direkt am Octabrain sichtbar machen!
-        if (e.type === "boss" && (e.chargeFlash > 0 || e.blinkFlash > 0)) {
+        // Overlord-Reaktorschild-Aura (deutlich sichtbar, solange Schild aktiv ist!)
+        if (e.type === "overlord" && e.shieldTimer > 0) {
+          arr.push({
+            x: e.x,
+            y: e.y,
+            z: eZ - 0.04,
+            scale: e.scale * 1.44 + Math.sin(e.animTimer * 9) * 0.04,
+            canvas: sprites.overlord_shield,
+            fullbright: true
+          });
+        }
+
+        // Boss-Auflade-Energie-Orb / Blink-Blitz direkt am Boss sichtbar machen!
+        if (e.type === "overlord" && e.chargeFlash > 0) {
+          arr.push({
+            x: e.x + (Math.random() - 0.5) * 0.14,
+            y: e.y + (Math.random() - 0.5) * 0.14,
+            z: e.chargeKind === "nova" ? eZ + 0.55 : eZ + 0.18,
+            scale: e.chargeKind === "nova" ? 0.62 : 0.68,
+            canvas: e.chargeKind === "nova" ? sprites.strike_warn : sprites.overlord_orb,
+            fullbright: true
+          });
+        } else if (e.type === "boss" && (e.chargeFlash > 0 || e.blinkFlash > 0)) {
           arr.push({
             x: e.x + (Math.random() - 0.5) * 0.12,
             y: e.y + (Math.random() - 0.5) * 0.12,
@@ -2148,11 +2590,31 @@ window.SectorGame = (function () {
         }
       }
 
-      // 8. 3D-Partikel (Blut, Funken, Splitter)
+      // 8. 3D-Partikel (Blut, Funken, Splitter + Warn-Ring für Overlord Nova-Einschläge!)
       const parts = [];
       for (let i = 0; i < state.effects.length; i++) {
         const ef = state.effects[i];
         if (ef.kind === "particle") parts.push(ef);
+      }
+      for (let i = 0; i < state.strikes.length; i++) {
+        const st = state.strikes[i];
+        const urg = 1 - Math.max(0, st.timer / st.maxTimer);
+        const ringPts = 12;
+        const baseRot = state.level.time * (2.2 + urg * 3.5);
+        for (let k = 0; k < ringPts; k++) {
+          const a = baseRot + (k * Math.PI * 2) / ringPts;
+          const px = st.x + Math.cos(a) * st.radius;
+          const py = st.y + Math.sin(a) * st.radius;
+          if (!isSolidCell(Math.floor(px), Math.floor(py), false)) {
+            parts.push({
+              x: px,
+              y: py,
+              z: 0.06 + urg * 0.14,
+              color: k % 2 === 0 ? "#ff44cc" : "#ffee66",
+              size: 1.5 + urg * 0.8
+            });
+          }
+        }
       }
       state.renderParticles = parts;
       state.renderSprites = arr;
@@ -2168,8 +2630,10 @@ window.SectorGame = (function () {
 
       // 1. Stationäre Raumlichter (Neon, Deckenlampen, Security-Alarm, Keycard, Exit, Boss-Reaktoren)
       const statics = lv.staticLights || [];
-      const bossEntity = state.enemies.find(e => e.type === "boss" && !e.dead);
+      const bossEntity = state.enemies.find(e => (e.type === "boss" || e.type === "overlord") && !e.dead);
       const bossEnraged = !!(bossEntity && bossEntity.enraged);
+      const bossPhase3 = !!(bossEntity && bossEntity.type === "overlord" && bossEntity.phase === 3);
+      const bossDying = !!(bossEntity && bossEntity.dying);
 
       for (let i = 0; i < statics.length; i++) {
         const sl = statics[i];
@@ -2180,18 +2644,18 @@ window.SectorGame = (function () {
           const kc = state.pickups.find(pk => pk.type === wantType);
           if (!kc || kc.taken) continue;
         }
-        // Boss-Reaktorlichter schalten in der Wutphase auf bedrohliches Rot-Magenta um!
-        if (sl.reactorLight && bossEnraged) {
-          const fastPulse = 0.72 + 0.28 * Math.sin(t * 6.8 + i);
+        // Boss-Reaktorlichter schalten in der Wut-/Kern-Kollapsphase auf bedrohliches Rot-Magenta/Glutrot um!
+        if (sl.reactorLight && (bossEnraged || bossDying)) {
+          const fastPulse = 0.72 + 0.28 * Math.sin(t * (bossPhase3 ? 9.5 : 6.8) + i);
           lights.push({
             x: sl.x,
             y: sl.y,
             z: sl.z,
-            radius: sl.radius + 0.8,
+            radius: sl.radius + (bossPhase3 ? 1.4 : 0.8),
             r: 255,
-            g: 40 + Math.floor(Math.sin(t * 4.5) * 25),
-            b: 155,
-            intensity: 1.05 * fastPulse
+            g: bossPhase3 ? 65 + Math.floor(Math.sin(t * 7.5) * 45) : 40 + Math.floor(Math.sin(t * 4.5) * 25),
+            b: bossPhase3 ? 30 + Math.floor(Math.sin(t * 5.0) * 20) : 155,
+            intensity: (bossPhase3 ? 1.2 : 1.05) * fastPulse
           });
           continue;
         }
@@ -2263,6 +2727,8 @@ window.SectorGame = (function () {
         const pr = state.projectiles[i];
         if (pr.type === "rocket") {
           lights.push({ x: pr.x, y: pr.y, z: pr.z, radius: 3.4, r: 255, g: 130, b: 35, intensity: 0.95 });
+        } else if (pr.type === "overlord_orb") {
+          lights.push({ x: pr.x, y: pr.y, z: pr.z, radius: 4.1, r: 220, g: 65, b: 255, intensity: 1.15 });
         } else if (pr.type === "octaball") {
           lights.push({ x: pr.x, y: pr.y, z: pr.z, radius: 3.8, r: 30, g: 235, b: 255, intensity: 1.0 });
         } else {
@@ -2270,11 +2736,41 @@ window.SectorGame = (function () {
         }
       }
 
-      // 5. Gegner-Mündungsfeuer & Boss-Auflade-/Blink-Licht
+      // 4b. Aktive Nova-Bodenwarnungen des Alien Overlords
+      for (let i = 0; i < state.strikes.length; i++) {
+        const st = state.strikes[i];
+        const urg = 1 - Math.max(0, st.timer / st.maxTimer);
+        const blink = 0.65 + 0.35 * Math.sin(t * (12 + urg * 18));
+        lights.push({
+          x: st.x,
+          y: st.y,
+          z: 0.25,
+          radius: 3.4,
+          r: 255,
+          g: 45,
+          b: 165,
+          intensity: 0.95 * blink
+        });
+      }
+
+      // 5. Gegner-Mündungsfeuer & Boss-Auflade-/Blink-/Kernlicht
       for (let i = 0; i < state.enemies.length; i++) {
         const e = state.enemies[i];
         if (e.dead) continue;
-        if (e.type === "boss" && (e.chargeFlash > 0 || e.blinkFlash > 0)) {
+        if (e.type === "overlord") {
+          if (e.dying) {
+            lights.push({ x: e.x, y: e.y, z: 0.75, radius: 6.2, r: 255, g: 185, b: 65, intensity: 1.35 });
+          } else if (e.shieldTimer > 0) {
+            lights.push({ x: e.x, y: e.y, z: 0.65, radius: 5.2, r: 40, g: 235, b: 255, intensity: 1.15 });
+          } else if (e.chargeFlash > 0 || e.attackFlash > 0) {
+            lights.push({ x: e.x, y: e.y, z: 0.65, radius: 5.4, r: 220, g: 85, b: 255, intensity: 1.3 });
+          } else if (e.phase === 3) {
+            lights.push({ x: e.x, y: e.y, z: 0.65, radius: 5.0, r: 255, g: 75, b: 35, intensity: 1.08 });
+          } else {
+            const glowPulse = 0.78 + 0.22 * Math.sin(t * 4.2);
+            lights.push({ x: e.x, y: e.y, z: 0.6, radius: 4.4, r: 185, g: 75, b: 255, intensity: 0.85 * glowPulse });
+          }
+        } else if (e.type === "boss" && (e.chargeFlash > 0 || e.blinkFlash > 0)) {
           lights.push({ x: e.x, y: e.y, z: 0.55, radius: 4.2, r: 0, g: 240, b: 255, intensity: 1.25 });
         } else if (e.attackFlash > 0) {
           if (e.type === "pigcop") {
@@ -2327,8 +2823,10 @@ window.SectorGame = (function () {
       updatePlayerFlowField(dt);
       updateEnemies(dt);
       updateProjectiles(dt);
+      updateStrikes(dt);
       updatePickups(dt);
       updateEffects(dt);
+      if (state.bossDefeatedFlash > 0) state.bossDefeatedFlash = Math.max(0, state.bossDefeatedFlash - dt * 1.1);
 
       // Kontext-Hinweis & Gegner-Anvisierung ermitteln
       const interact = findInteractTarget();
@@ -2340,6 +2838,60 @@ window.SectorGame = (function () {
 
       for (let i = 0; i < state.enemies.length; i++) {
         const e = state.enemies[i];
+
+        // Overlord Todes-Sequenz (Kern-Kollaps über ~2.1s)
+        if (e.dying) {
+          e.dyingTimer -= dt;
+          e.animTimer += dt * 5.5;
+          e.flashWhite = Math.floor(e.animTimer * 6) % 2 === 0;
+          e.dyingExplodeTick -= dt;
+          if (e.dyingExplodeTick <= 0) {
+            e.dyingExplodeTick = 0.24 + Math.random() * 0.1;
+            const ox = e.x + (Math.random() - 0.5) * 1.15;
+            const oy = e.y + (Math.random() - 0.5) * 1.15;
+            const isTox = Math.random() < 0.4;
+            spawnExplosionVisual(ox, oy, isTox);
+            spawnBurst(ox, oy, isTox ? "#55ff99" : "#ff66ff", 10);
+            spawnBurst(ox, oy, "#ffaa33", 6);
+            window.SectorAudio.playExplosion(getStereoPan(ox, oy));
+            pShake(0.35 + (2.1 - Math.max(0, e.dyingTimer)) * 0.25);
+          }
+          if (e.dyingTimer <= 0) {
+            e.dying = false;
+            e.dead = true;
+            e.hp = 0;
+            e.flashWhite = false;
+            e.deathTimer = 0.9;
+            state.level.stats.kills++;
+            state.bossDefeatedFlash = 0.85;
+            pShake(1.0);
+            spawnExplosionVisual(e.x, e.y, false);
+            spawnExplosionVisual(e.x + 0.35, e.y - 0.25, true);
+            spawnExplosionVisual(e.x - 0.3, e.y + 0.25, false);
+            spawnBurst(e.x, e.y, "#ff55ff", 22);
+            spawnBurst(e.x, e.y, "#ffaa22", 18);
+            spawnBurst(e.x, e.y, "#00f5ff", 16);
+            spawnGroundDecal(e.x, e.y, "toxic_splat", 80);
+            window.SectorAudio.playExplosion(getStereoPan(e.x, e.y));
+            // Belohnungs-Pickups direkt am gefallenen Endboss
+            const dropSpots = [
+              { type: "medkit", x: e.x - 0.8, y: e.y - 0.6, amount: 50 },
+              { type: "armor", x: e.x + 0.8, y: e.y - 0.5, amount: 50 },
+              { type: "rockets", x: e.x, y: e.y + 0.9, amount: 6 }
+            ];
+            for (let d = 0; d < dropSpots.length; d++) {
+              const ds = dropSpots[d];
+              if (!isSolidCell(Math.floor(ds.x), Math.floor(ds.y), false)) {
+                state.pickups.push({ ...ds, taken: false, bobPhase: d, z: 0.08 });
+              }
+            }
+            state.player.grinTimer = 4.5;
+            addMessage("ENDBOSS BESIEGT! EXIT-TERMINAL FREIGESCHALTET!", "#4eff88", 6.0);
+            saySector("Hail to the king, baby!");
+          }
+          continue;
+        }
+
         if (e.dead) {
           e._visibleToPlayer = false;
           continue;
@@ -2387,20 +2939,39 @@ window.SectorGame = (function () {
       // Adaptive Musik-Intensität anhand naher alarmierter Gegner, Kampflärm & Boss-Raum
       let alertedNear = 0;
       let bossAlive = false;
+      let endbossAlive = false;
+      const ba = state.level.bossArena;
+      const pInBossArena = !ba || (p.x >= ba.x1 && p.x <= ba.x2 && p.y >= ba.y1 && p.y <= ba.y2);
       for (let i = 0; i < state.enemies.length; i++) {
         const e = state.enemies[i];
         if (e.dead) continue;
-        if (e.type === "boss") {
+        if (e.type === "overlord") {
+          bossAlive = true;
+          endbossAlive = true;
+          // Betritt der Spieler die Boss-Arena, erwacht der Alien Overlord sofort!
+          if (!e.awakened && !p.dead && pInBossArena) {
+            e.awakened = true;
+            e.alerted = true;
+            e.state = "chase";
+            e.attackCooldown = 1.1;
+            e.shieldCooldown = 4.5;
+            window.SectorAudio.playOverlordRoar(getStereoPan(e.x, e.y));
+            p.shake = Math.max(p.shake, 0.55);
+            addMessage("ENDBOSS: DER ALIEN OVERLORD IST ERWACHT!", "#ff55ff", 4.2);
+            saySector("Time to take out the trash!");
+            spawnBurst(e.x, e.y, "#cc44ff", 18);
+          }
+          if (e.alerted || e.awakened) alertedNear += 3;
+        } else if (e.type === "boss") {
           bossAlive = true;
           if (e.alerted) alertedNear += 2;
         } else if (e.alerted && Math.hypot(e.x - p.x, e.y - p.y) < 13.0) {
           alertedNear++;
         }
       }
-      const ba = state.level.bossArena;
-      const inBossRoom = bossAlive && (!ba || (p.x >= ba.x1 && p.x <= ba.x2 && p.y >= ba.y1 && p.y <= ba.y2));
+      const inBossRoom = bossAlive && (!ba || pInBossArena || state.enemies.some((e) => e.type === "overlord" && !e.dead && e.awakened));
       const combat = Math.min(1.0, 0.22 + alertedNear * 0.26 + (p.muzzleFlash > 0 ? 0.25 : 0));
-      window.SectorAudio.setCombatIntensity(combat, inBossRoom);
+      window.SectorAudio.setCombatIntensity(combat, inBossRoom, inBossRoom && endbossAlive);
 
       // Nachrichten-Ticker
       for (let i = state.messages.length - 1; i >= 0; i--) {

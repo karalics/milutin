@@ -28,6 +28,7 @@ window.SectorAudio = (function () {
   let musicPaused = false;
   let combatIntensity = 0.25; // 0.0 .. 1.0
   let bossMode = false;
+  let endbossMode = false;
   let seqTimer = null;
   let nextStepTime = 0;
   let currentStep = 0;
@@ -503,6 +504,69 @@ window.SectorAudio = (function () {
     playNoise({ pink: true, duration: 0.55, filterType: "lowpass", freq: 1200, endFreq: 240, gain: 0.34, drive: 14, pan: p, reverb: 0.9 });
   }
 
+  // NEU: Alien Overlord Endboss-Brüller (gigantischer, metallischer Dreiklang + Erdbeben-Subbass!)
+  function playOverlordRoar(pan) {
+    const p = pan || 0;
+    duckMusic(0.35, 0.95);
+    // Tiefe Erdbeben-Druckwelle
+    playTone({ type: "sine", startFreq: 118, endFreq: 26, duration: 0.95, gain: 0.58, pan: p, reverb: 0.95 });
+    // Verzerrter Alien-Herrscher-Brüller (3 verstimmte Stimmen)
+    playTone({ type: "sawtooth", startFreq: 240, endFreq: 52, duration: 0.88, gain: 0.44, filterType: "bandpass", filterFreq: 640, filterEndFreq: 160, q: 2.6, drive: 28, pan: p, reverb: 0.95 });
+    playTone({ type: "sawtooth", startFreq: 365, endFreq: 88, duration: 0.82, gain: 0.34, delay: 0.05, filterType: "bandpass", filterFreq: 1120, filterEndFreq: 280, q: 3.0, drive: 22, pan: p, reverb: 0.95 });
+    playTone({ type: "square", startFreq: 175, endFreq: 44, duration: 0.74, gain: 0.28, delay: 0.08, filterFreq: 520, drive: 18, pan: p, reverb: 0.9 });
+    playNoise({ pink: true, duration: 0.85, filterType: "lowpass", freq: 1600, endFreq: 180, gain: 0.42, drive: 16, pan: p, reverb: 1.0 });
+  }
+
+  // NEU: Overlord-Plasma-Geschoss (schweres violett-harmonisches Energietorpedo)
+  function playOverlordOrb(pan) {
+    const p = pan || 0;
+    playTone({ type: "sawtooth", startFreq: 760, endFreq: 115, duration: 0.30, gain: 0.34, filterFreq: 2100, filterEndFreq: 320, drive: 18, pan: p, reverb: 0.65 });
+    playTone({ type: "triangle", startFreq: 1140, endFreq: 190, duration: 0.26, gain: 0.24, delay: 0.03, drive: 10, pan: p, reverb: 0.65 });
+    playNoise({ duration: 0.18, filterType: "bandpass", freq: 1900, endFreq: 520, q: 1.8, gain: 0.22, pan: p, reverb: 0.45 });
+  }
+
+  // NEU: Nova-Bodenangriff Vorwarnung (dringlicher, unheilvoller Zwei-Ton-Warnton)
+  function playStrikeWarn(pan) {
+    const p = pan || 0;
+    playTone({ type: "square", startFreq: 520, endFreq: 760, duration: 0.16, gain: 0.22, filterFreq: 2200, pan: p, reverb: 0.45 });
+    playTone({ type: "square", startFreq: 760, endFreq: 1080, duration: 0.18, gain: 0.24, delay: 0.22, filterFreq: 2600, pan: p, reverb: 0.5 });
+    playTone({ type: "sine", startFreq: 260, endFreq: 520, duration: 0.42, gain: 0.20, delay: 0.04, pan: p, reverb: 0.5 });
+  }
+
+  // NEU: Overlord Nova-Einschlag (gewaltige Energie-Detonation)
+  function playNovaBlast(pan) {
+    const p = pan || 0;
+    duckMusic(0.45, 0.55);
+    playTone({ type: "sine", startFreq: 145, endFreq: 24, duration: 0.56, gain: 0.62, pan: p, reverb: 0.9 });
+    playTone({ type: "sawtooth", startFreq: 440, endFreq: 42, duration: 0.46, gain: 0.44, filterFreq: 1600, filterEndFreq: 180, drive: 22, pan: p, reverb: 0.9 });
+    playNoise({ pink: true, duration: 0.66, filterType: "lowpass", freq: 2600, endFreq: 220, gain: 0.54, drive: 14, pan: p, reverb: 0.95 });
+    playTone({ type: "triangle", startFreq: 1480, endFreq: 320, duration: 0.24, gain: 0.22, delay: 0.03, pan: p, reverb: 0.7 });
+  }
+
+  // NEU: Overlord Reaktorschild aktivieren / Treffer abprallen
+  function playShieldUp(pan) {
+    const p = pan || 0;
+    playTone({ type: "sine", startFreq: 280, endFreq: 920, duration: 0.34, gain: 0.28, pan: p, reverb: 0.7 });
+    playTone({ type: "triangle", startFreq: 560, endFreq: 1840, duration: 0.30, gain: 0.22, delay: 0.05, pan: p, reverb: 0.7 });
+  }
+
+  function playShieldDeflect(pan) {
+    const p = pan || 0;
+    const j = 0.9 + Math.random() * 0.22;
+    playTone({ type: "sine", startFreq: 1380 * j, endFreq: 620 * j, duration: 0.14, gain: 0.26, pan: p, reverb: 0.55 });
+    playTone({ type: "triangle", startFreq: 840 * j, endFreq: 1520 * j, duration: 0.12, gain: 0.18, pan: p, reverb: 0.5 });
+  }
+
+  // NEU: Overlord Kern-Kollaps / dramatische Todes-Sequenz
+  function playOverlordDeath(pan) {
+    const p = pan || 0;
+    duckMusic(0.25, 1.4);
+    playTone({ type: "sawtooth", startFreq: 640, endFreq: 28, duration: 1.35, gain: 0.48, filterType: "bandpass", filterFreq: 1400, filterEndFreq: 120, q: 2.4, drive: 26, pan: p, reverb: 1.0 });
+    playTone({ type: "sawtooth", startFreq: 390, endFreq: 20, duration: 1.25, gain: 0.40, delay: 0.08, filterFreq: 800, drive: 20, pan: p, reverb: 1.0 });
+    playTone({ type: "sine", startFreq: 110, endFreq: 22, duration: 1.45, gain: 0.58, delay: 0.05, pan: p, reverb: 1.0 });
+    playNoise({ pink: true, duration: 1.35, filterType: "lowpass", freq: 2200, endFreq: 120, gain: 0.50, drive: 16, pan: p, reverb: 1.0 });
+  }
+
   // NEU: Giftgrüne Toxic-Fass-Explosion (zischende Säure + tiefer Dumpf-Knall)
   function playToxicExplode(pan) {
     const p = pan || 0;
@@ -870,33 +934,33 @@ window.SectorAudio = (function () {
       }
       if (MENU_LEAD[s]) playSynthLead(time, MENU_LEAD[s], stepDur * 2.2, 0.16);
     } else if (currentTrack === "gameplay") {
-      const bpm = bossMode ? 130 : 122;
+      const bpm = endbossMode ? 136 : bossMode ? 130 : 122;
       const stepDur = 60 / bpm / 4;
-      const highAction = combatIntensity >= 0.45 || bossMode;
+      const highAction = combatIntensity >= 0.45 || bossMode || endbossMode;
 
       // Schlagzeug
-      if (s % 8 === 0 || s % 8 === 3 || s % 8 === 6) playDrumKick(time, highAction ? 0.46 : 0.36);
-      if (s % 8 === 4 || (highAction && s === 15)) playDrumSnare(time, highAction ? 0.38 : 0.28);
+      if (s % 8 === 0 || s % 8 === 3 || s % 8 === 6 || (endbossMode && s % 4 === 2)) playDrumKick(time, highAction ? 0.48 : 0.36);
+      if (s % 8 === 4 || (highAction && s === 15) || (endbossMode && s % 8 === 7)) playDrumSnare(time, highAction ? 0.40 : 0.28);
       if (highAction) {
         playDrumHat(time, s % 4 === 2 ? 0.15 : 0.09, s % 8 === 6);
       } else if (s % 2 === 0) {
         playDrumHat(time, s % 4 === 2 ? 0.11 : 0.07, false);
       }
 
-      // Bass (im Boss-Modus eine Quarte tiefer / düsterer!)
+      // Bass (im Boss-Modus eine Quarte tiefer, im Endboss-Modus noch eine große Terz tiefer!)
       if (GAME_BASS[s]) {
-        const transpose = bossMode ? -2 : 0;
-        playSynthBass(time, GAME_BASS[s] + transpose, stepDur * 1.65, highAction ? 0.36 : 0.30);
+        const transpose = endbossMode ? -4 : bossMode ? -2 : 0;
+        playSynthBass(time, GAME_BASS[s] + transpose, stepDur * 1.65, highAction ? 0.38 : 0.30);
       }
       // Rhythmus-Gitarre: gedämpft beim Erkunden, voll aufgedreht im Kampf!
       if (GAME_GUITAR[s]) {
-        const transpose = bossMode ? -2 : 0;
-        playSynthGuitar(time, GAME_GUITAR[s] + transpose, stepDur * (highAction ? 1.6 : 1.0), highAction ? 0.30 : 0.16, !highAction || s % 4 !== 0);
+        const transpose = endbossMode ? -4 : bossMode ? -2 : 0;
+        playSynthGuitar(time, GAME_GUITAR[s] + transpose, stepDur * (highAction ? 1.6 : 1.0), highAction ? 0.32 : 0.16, !highAction || (!endbossMode && s % 4 !== 0));
       }
       // Lead-Melodie im Kampf / Boss oder jeder2. Hälfte
       if (GAME_LEAD[s] && (highAction || s >= 32)) {
-        const transpose = bossMode ? -2 : 0;
-        playSynthLead(time, GAME_LEAD[s] + transpose, stepDur * 2.0, highAction ? 0.17 : 0.11);
+        const transpose = endbossMode ? -4 : bossMode ? -2 : 0;
+        playSynthLead(time, GAME_LEAD[s] + transpose, stepDur * 2.0, highAction ? 0.18 : 0.11);
       }
     } else if (currentTrack === "jukebox") {
       const stepDur = 60 / 136 / 4;
@@ -913,7 +977,7 @@ window.SectorAudio = (function () {
 
   function getStepDuration() {
     if (currentTrack === "menu") return 60 / 104 / 4;
-    if (currentTrack === "gameplay") return 60 / (bossMode ? 130 : 122) / 4;
+    if (currentTrack === "gameplay") return 60 / (endbossMode ? 136 : bossMode ? 130 : 122) / 4;
     if (currentTrack === "jukebox") return 60 / 136 / 4;
     return 0.14;
   }
@@ -1012,9 +1076,10 @@ window.SectorAudio = (function () {
     updateMusicGain();
   }
 
-  function setCombatIntensity(val, isBoss) {
+  function setCombatIntensity(val, isBoss, isEndboss) {
     combatIntensity = Math.max(0, Math.min(1, val || 0));
-    bossMode = !!isBoss;
+    endbossMode = !!isEndboss;
+    bossMode = !!isBoss || endbossMode;
   }
 
   // Sector-One-Liner über optionale SpeechSynthesis (tiefe Retro-Stimme)
@@ -1109,6 +1174,13 @@ window.SectorAudio = (function () {
     playOctaball,
     playBossCharge,
     playBossRoar,
+    playOverlordRoar,
+    playOverlordOrb,
+    playStrikeWarn,
+    playNovaBlast,
+    playShieldUp,
+    playShieldDeflect,
+    playOverlordDeath,
     playToxicExplode,
     playWallHit,
     playShellBounce,
