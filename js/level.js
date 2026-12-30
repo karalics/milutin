@@ -3,9 +3,17 @@
 // - E1L2: ALIEN REACTOR (34x32, 20 Gegner, 4 Secrets, Blaue & Rote Keycard)
 window.MilutinLevel = (function () {
   const LEVEL_CATALOG = [
-    { id: 1, code: "E1L1", title: "TOXIC DEPOT", size: "26×26", desc: "Industrie-Depot & Reaktor-Boss" },
-    { id: 2, code: "E1L2", title: "ALIEN REACTOR", size: "34×32", desc: "Große Turbinenhalle, Dual-Keycard & Alien-Dom" }
+    { id: 1, code: "E1L1", size: "26×26", desc: "Industrijsko skladište & boss reaktora" },
+    { id: 2, code: "E1L2", size: "34×32", desc: "Velika turbinska hala, dve kartice & vanzemaljski dom" }
   ];
+
+  function getLocalizedLevelText(id, fallbackTitle, fallbackName) {
+    if (window.MilutinI18n && typeof window.MilutinI18n.getLevelMeta === "function") {
+      const meta = window.MilutinI18n.getLevelMeta(id);
+      return { title: meta.title, name: meta.name };
+    }
+    return { title: fallbackTitle, name: fallbackName };
+  }
 
   // Wandcodes:
   // 0 = frei, 1 = Beton+Neon, 2 = Alien/Tech, 3 = Hazard-Säule,
@@ -238,11 +246,12 @@ window.MilutinLevel = (function () {
       { x: 9.0, y: 2.2, color: "#33ee88", z: 0.3, vz: 0.85, spread: 1.0 }
     ];
 
+    const locMeta = getLocalizedLevelText(1, "TOKSIČNO SKLADIŠTE", "E1L1: TOKSIČNO SKLADIŠTE");
     return {
       id: 1,
       code: "E1L1",
-      title: "TOXIC DEPOT",
-      name: "E1L1: TOXIC DEPOT",
+      title: locMeta.title,
+      name: locMeta.name,
       mapW: MAP_W,
       mapH: MAP_H,
       grid,
@@ -660,11 +669,12 @@ window.MilutinLevel = (function () {
       { x: 20.0, y: 28.0, color: "#38ff88", z: 0.25, vz: 0.8, spread: 2.2 }
     ];
 
+    const locMeta = getLocalizedLevelText(2, "VANZEMALJSKI REAKTOR", "E1L2: VANZEMALJSKI REAKTOR");
     return {
       id: 2,
       code: "E1L2",
-      title: "ALIEN REACTOR",
-      name: "E1L2: ALIEN REACTOR",
+      title: locMeta.title,
+      name: locMeta.name,
       mapW: MAP_W,
       mapH: MAP_H,
       grid,

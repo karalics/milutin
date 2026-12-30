@@ -1082,28 +1082,244 @@ window.MilutinAudio = (function () {
     bossMode = !!isBoss || endbossMode;
   }
 
-  // Milutin-One-Liner über optionale SpeechSynthesis (tiefe Retro-Stimme)
-  function speakMilutin(line) {
-    if (!enabled || !speechEnabled || !userUnlocked) return;
-    // Tiefer dezenter Bass-Stinger unter Milutins Spruch
-    playTone({ type: "sawtooth", startFreq: 110, endFreq: 55, duration: 0.22, gain: 0.16, filterFreq: 420, drive: 14, reverb: 0.35 });
+  // Stimmen-Cache & eingebettete Männerstimmen (Goran für SR, Christopher für EN)
+  let cachedVoices = [];
+  const voiceBufferCache = Object.create(null);
+  const voicePendingCache = Object.create(null);
+  let currentVoiceSrc = null;
+  let voiceSeqToken = 0;
+
+  function refreshVoices() {
+    try {
+      if ("speechSynthesis" in window) {
+        const list = window.speechSynthesis.getVoices();
+        if (list && list.length) cachedVoices = list;
+      }
+    } catch (_) {}
+  }
+  if ("speechSynthesis" in window) {
+    refreshVoices();
+    window.speechSynthesis.addEventListener("voiceschanged", refreshVoices);
+  }
+
+  function stopCurrentVoiceClip() {
+    if (currentVoiceSrc) {
+      try { currentVoiceSrc.stop(); } catch (_) {}
+      try { currentVoiceSrc.disconnect(); } catch (_) {}
+      currentVoiceSrc = null;
+    }
+  }
+
+  function isLikelyFemaleVoice(name) {
+    const n = (name || "").toLowerCase();
+    const femaleHints = [
+      "female", "woman", "ženski", "feminin",
+      "lana", "samantha", "karen", "moira", "tessa", "kathy",
+      "anna", "alice", "alva", "amélie", "amelie", "amira", "carmit",
+      "damayanti", "daria", "ellen", "flo", "geeta", "grandma",
+      "ioana", "joana", "kanya", "kyoko", "laura", "lekha", "lesya",
+      "linh", "luciana", "meijia", "melina", "milena", "mónica", "monica",
+      "montse", "nora", "ona", "paulina", "piya", "sandy", "sara", "satu",
+      "shelley", "soumya", "tara", "tina", "tingting", "tünde", "tunde",
+      "vani", "yelda", "yuna", "zosia", "zuzana"
+    ];
+    return femaleHints.some((h) => n.includes(h));
+  }
+
+  function isLikelyMaleVoice(name) {
+    const n = (name || "").toLowerCase();
+    const maleHints = [
+      "male", "man", "muški", "muski",
+      "alex", "daniel", "david", "fred", "ralph", "tom",
+      "marko", "goran", "srecko", "srećko", "nikola", "luka", "stefan", "aleksandar",
+      "thomas", "jacques", "xander", "majed", "rishi", "aman", "reed", "rocko", "grandpa", "albert"
+    ];
+    return maleHints.some((h) => n.includes(h));
+  }
+
+  function pickVoiceForLang(lang) {
+    if (!cachedVoices.length) refreshVoices();
+    const voices = cachedVoices;
+    if (!voices.length) return null;
+
+    const norm = (v) => (v.lang || "").toLowerCase().replace("_", "-");
+    if (lang === "sr") {
+      // Nur männliche serbische / südslawische Stimmen wählen (niemals weibliche wie Lana erzwingen)
+      const srMale = voices.find((v) => {
+        const l = norm(v);
+        return (l.startsWith("sr")) && !isLikelyFemaleVoice(v.name) && (isLikelyMaleVoice(v.name) || !isLikelyFemaleVoice(v.name));
+      });
+      if (srMale) return srMale;
+      const southSlavMale = voices.find((v) => {
+        const l = norm(v);
+        return (l.startsWith("hr") || l.startsWith("bs") || l.startsWith("sh") || l.startsWith("sl")) &&
+          isLikelyMaleVoice(v.name) && !isLikelyFemaleVoice(v.name);
+      });
+      if (southSlavMale) return southSlavMale;
+      return null;
+    }
+
+    // Englisch: explizit männliche Stimmen priorisieren (Alex, Daniel, David, Fred, Ralph)
+    const enMalePriority = ["alex", "david", "daniel", "fred", "ralph", "tom"];
+    for (let i = 0; i < enMalePriority.length; i++) {
+      const target = enMalePriority[i];
+      const match = voices.find((v) => {
+        const l = norm(v);
+        const name = (v.name || "").toLowerCase();
+        return l.startsWith("en") && name.includes(target) && !isLikelyFemaleVoice(name);
+      });
+      if (match) return match;
+    }
+    const anyEnMale = voices.find((v) => norm(v).startsWith("en") && isLikelyMaleVoice(v.name) && !isLikelyFemaleVoice(v.name));
+    if (anyEnMale) return anyEnMale;
+    const nonFemaleEn = voices.find((v) => norm(v).startsWith("en") && !isLikelyFemaleVoice(v.name));
+    if (nonFemaleEn) return nonFemaleEn;
+    return voices.find((v) => norm(v).startsWith("en-us")) || voices.find((v) => norm(v).startsWith("en")) || null;
+  }
+
+  function getEmbeddedVoiceMap(lang) {
+    if (lang === "sr") return window.MilutinVoiceSR || null;
+    if (lang === "en") return window.MilutinVoiceEN || null;
+    return null;
+  }
+
+  function findQuoteIdByText(line, lang) {
+    const map = getEmbeddedVoiceMap(lang);
+    if (!line || !map) return null;
+    const i18n = window.MilutinI18n;
+    if (i18n && typeof i18n.quote === "function") {
+      const keys = Object.keys(map);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        if (i18n.quote(k) === line) return k;
+      }
+    }
+    return null;
+  }
+
+  function decodeVoiceBuffer(ac, lang, quoteKey) {
+    const cacheKey = `${lang}:${quoteKey}`;
+    if (voiceBufferCache[cacheKey]) return Promise.resolve(voiceBufferCache[cacheKey]);
+    if (voicePendingCache[cacheKey]) return voicePendingCache[cacheKey];
+    const map = getEmbeddedVoiceMap(lang);
+    if (!map || !map[quoteKey]) return Promise.resolve(null);
+
+    const b64 = map[quoteKey];
+    const p = new Promise((resolve) => {
+      try {
+        const binStr = atob(b64);
+        const len = binStr.length;
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++) bytes[i] = binStr.charCodeAt(i);
+        const ab = bytes.buffer;
+        const ok = (buf) => {
+          voiceBufferCache[cacheKey] = buf;
+          delete voicePendingCache[cacheKey];
+          resolve(buf);
+        };
+        const fail = () => {
+          delete voicePendingCache[cacheKey];
+          resolve(null);
+        };
+        const res = ac.decodeAudioData(ab, ok, fail);
+        if (res && typeof res.then === "function") {
+          res.then(ok).catch(fail);
+        }
+      } catch (_) {
+        delete voicePendingCache[cacheKey];
+        resolve(null);
+      }
+    });
+    voicePendingCache[cacheKey] = p;
+    return p;
+  }
+
+  function playEmbeddedVoice(ac, lang, quoteKey, token) {
+    return decodeVoiceBuffer(ac, lang, quoteKey).then((buf) => {
+      if (!buf || token !== voiceSeqToken || !enabled || !speechEnabled) return false;
+      stopCurrentVoiceClip();
+      const src = ac.createBufferSource();
+      src.buffer = buf;
+      // Leicht tiefer für markanten Milutin-Bariton, weiterhin natürlich und klar verständlich
+      src.playbackRate.value = lang === "en" ? 0.91 : 0.93;
+      const gain = ac.createGain();
+      gain.gain.value = 0.98;
+      src.connect(gain);
+      gain.connect(sfxDryBus);
+      if (reverbNode) {
+        const send = ac.createGain();
+        send.gain.value = 0.22;
+        gain.connect(send);
+        send.connect(reverbNode);
+      }
+      currentVoiceSrc = src;
+      src.onended = () => {
+        if (currentVoiceSrc === src) currentVoiceSrc = null;
+      };
+      src.start();
+      return true;
+    });
+  }
+
+  function speakWithSpeechSynthesis(line, activeLang) {
     try {
       if ("speechSynthesis" in window) {
         window.speechSynthesis.cancel();
         const utt = new SpeechSynthesisUtterance(line);
-        utt.lang = "en-US";
-        utt.pitch = 0.52;
-        utt.rate = 0.96;
-        utt.volume = 0.78;
+        const voice = pickVoiceForLang(activeLang);
+        if (voice) {
+          utt.voice = voice;
+          utt.lang = voice.lang;
+        } else {
+          utt.lang = activeLang === "sr" ? "sr-RS" : "en-US";
+        }
+        utt.pitch = activeLang === "sr" ? 0.42 : 0.54;
+        utt.rate = activeLang === "sr" ? 0.92 : 0.95;
+        utt.volume = 0.84;
         window.speechSynthesis.speak(utt);
       }
     } catch (_) {}
+  }
+
+  // Milutin-One-Liner: eingebettete Männerstimme (Goran für SR, Christopher für EN)
+  function speakMilutin(line, lang, quoteId) {
+    if (!enabled || !speechEnabled || !userUnlocked || !line) return;
+    const activeLang = lang || (window.MilutinI18n ? window.MilutinI18n.getLanguage() : "sr");
+    const ac = ensureContext();
+    // Tiefer dezenter Bass-Stinger unter Milutins Spruch
+    playTone({ type: "sawtooth", startFreq: 110, endFreq: 55, duration: 0.22, gain: 0.16, filterFreq: 420, drive: 14, reverb: 0.35 });
+    // Musik leicht absenken, damit Milutins Stimme klar verständlich ist
+    duckMusic(0.55, 1.8);
+
+    voiceSeqToken++;
+    const myToken = voiceSeqToken;
+    stopCurrentVoiceClip();
+    if ("speechSynthesis" in window) {
+      try { window.speechSynthesis.cancel(); } catch (_) {}
+    }
+
+    const voiceMap = getEmbeddedVoiceMap(activeLang);
+    if (voiceMap && ac) {
+      const key = quoteId || findQuoteIdByText(line, activeLang);
+      if (key && voiceMap[key]) {
+        playEmbeddedVoice(ac, activeLang, key, myToken).then((played) => {
+          if (!played && myToken === voiceSeqToken) {
+            speakWithSpeechSynthesis(line, activeLang);
+          }
+        });
+        return;
+      }
+    }
+
+    speakWithSpeechSynthesis(line, activeLang);
   }
 
   function setEnabled(val) {
     enabled = !!val;
     if (!enabled) {
       stopSequencer();
+      voiceSeqToken++;
+      stopCurrentVoiceClip();
       if (ctx && masterGain) {
         masterGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.04);
       }

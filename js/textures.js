@@ -140,50 +140,133 @@ window.MilutinTextures = (function () {
     r(ctx, x + 4, y + Math.floor(h * 0.46), w - 8, Math.max(2, Math.floor(h * 0.16)), "#ffffff");
   }
 
-  // Scharfe 5x7 Bitmap-Pixel-Schrift (EXIT, SEC, KEY, ALARM) ohne Font-Unschärfe
+  // Scharfe 5x7/5x8 Bitmap-Pixel-Schrift (A-Z, 0-9, serbische Diakritika Č, Ć, Ž, Š, Đ) ohne Font-Unschärfe
   const PIXEL_FONT = {
-    E: ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
-    X: ["10001", "10001", "01010", "00100", "01010", "10001", "10001"],
-    I: ["11111", "00100", "00100", "00100", "00100", "00100", "11111"],
-    T: ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
-    S: ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
-    C: ["01110", "10001", "10000", "10000", "10000", "10001", "01110"],
-    K: ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
-    Y: ["10001", "10001", "01010", "00100", "00100", "00100", "00100"],
     A: ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
     B: ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
+    C: ["01110", "10001", "10000", "10000", "10000", "10001", "01110"],
+    Č: ["01010", "00100", "01110", "10001", "10000", "10000", "10001", "01110"],
+    Ć: ["00010", "00100", "01110", "10001", "10000", "10000", "10001", "01110"],
     D: ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
+    Đ: ["01110", "01001", "01001", "11111", "01001", "01001", "01110"],
+    E: ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
+    F: ["11111", "10000", "10000", "11110", "10000", "10000", "10000"],
+    G: ["01110", "10001", "10000", "10111", "10001", "10001", "01110"],
     H: ["10001", "10001", "10001", "11111", "10001", "10001", "10001"],
+    I: ["11111", "00100", "00100", "00100", "00100", "00100", "11111"],
+    J: ["00111", "00010", "00010", "00010", "10010", "10010", "01100"],
+    K: ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
     L: ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
-    R: ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
     M: ["10001", "11011", "10101", "10101", "10001", "10001", "10001"],
-    O: ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
     N: ["10001", "11001", "10101", "10011", "10001", "10001", "10001"],
+    O: ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
+    P: ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
+    Q: ["01110", "10001", "10001", "10001", "10101", "10010", "01101"],
+    R: ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
+    S: ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
+    Š: ["01010", "00100", "01111", "10000", "01110", "00001", "00001", "11110"],
+    T: ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
+    U: ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
     V: ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
+    W: ["10001", "10001", "10001", "10101", "10101", "11011", "10001"],
+    X: ["10001", "10001", "01010", "00100", "01010", "10001", "10001"],
+    Y: ["10001", "10001", "01010", "00100", "00100", "00100", "00100"],
+    Z: ["11111", "00001", "00010", "00100", "01000", "10000", "11111"],
+    Ž: ["01010", "00100", "11111", "00001", "00100", "01000", "10000", "11111"],
+    "0": ["01110", "10011", "10101", "10101", "11001", "10001", "01110"],
+    "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
+    "2": ["01110", "10001", "00001", "00110", "01000", "10000", "11111"],
+    "3": ["11110", "00001", "00001", "01110", "00001", "00001", "11110"],
+    "4": ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
+    "5": ["11111", "10000", "11110", "00001", "00001", "10001", "01110"],
+    "6": ["01110", "10000", "11110", "10001", "10001", "10001", "01110"],
+    "7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
+    "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
+    "9": ["01110", "10001", "10001", "01111", "00001", "00001", "01110"],
     "!": ["00100", "00100", "00100", "00100", "00100", "00000", "00100"],
+    "-": ["00000", "00000", "00000", "11111", "00000", "00000", "00000"],
+    ".": ["00000", "00000", "00000", "00000", "00000", "01100", "01100"],
+    ":": ["00000", "00100", "00100", "00000", "00100", "00100", "00000"],
     " ": ["00000", "00000", "00000", "00000", "00000", "00000", "00000"]
   };
 
   function drawPixelText(ctx, text, cx, cy, scale, col) {
-    const chars = text.split("");
+    const upper = String(text || "").toUpperCase();
+    const chars = upper.split("");
     const charW = 5 * scale;
     const gap = scale;
-    const totalW = chars.length * charW + (chars.length - 1) * gap;
+    const totalW = chars.length * charW + Math.max(0, chars.length - 1) * gap;
+    let maxRows = 7;
+    for (let i = 0; i < chars.length; i++) {
+      const g = PIXEL_FONT[chars[i]];
+      if (g && g.length > maxRows) maxRows = g.length;
+    }
     const startX = Math.floor(cx - totalW / 2);
-    const startY = Math.floor(cy - (7 * scale) / 2);
+    const startY = Math.floor(cy - (maxRows * scale) / 2);
     ctx.fillStyle = col;
     for (let i = 0; i < chars.length; i++) {
       const glyph = PIXEL_FONT[chars[i]] || PIXEL_FONT[" "];
       const gx0 = startX + i * (charW + gap);
-      for (let row = 0; row < 7; row++) {
+      const yOffset = (maxRows - glyph.length) * scale;
+      for (let row = 0; row < glyph.length; row++) {
         const line = glyph[row];
         for (let colIdx = 0; colIdx < 5; colIdx++) {
           if (line[colIdx] === "1") {
-            ctx.fillRect(gx0 + colIdx * scale, startY + row * scale, scale, scale);
+            ctx.fillRect(gx0 + colIdx * scale, startY + yOffset + row * scale, scale, scale);
           }
         }
       }
     }
+  }
+
+  function getTexLabel(lang, key, fallback) {
+    if (window.MilutinI18n && typeof window.MilutinI18n.texLabel === "function") {
+      const prevLang = window.MilutinI18n.getLanguage();
+      if (prevLang === lang) return window.MilutinI18n.texLabel(key);
+    }
+    // Fallback-Tabelle für direkten Aufruf mit expliziter Sprache
+    const fallbackSr = {
+      wall_sec_small: "OBEZ",
+      wall_exit: "IZLAZ",
+      door_key: "KLJUČ",
+      wall_toxic: "OTROV",
+      wall_sec_banner: "SIGURNOST",
+      wall_alarm_box: "UZBUNA",
+      wall_blue_key: "PLAVA KARTA",
+      wall_red_key: "CRVENA KARTA",
+      wall_pwr: "STRUJA",
+      console_ok: "OK",
+      console_alarm: "UZBUNA",
+      exit_terminal: "IZLAZ",
+      toxic_barrel: "OTROV",
+      generator_pwr: "STRUJA",
+      ammo_shells: "SAČM",
+      blue_keycard: "KLJUČ",
+      red_keycard: "CRV",
+      strike_warn: "NOVA"
+    };
+    const fallbackEn = {
+      wall_sec_small: "SEC",
+      wall_exit: "EXIT",
+      door_key: "KEY",
+      wall_toxic: "TOXIC",
+      wall_sec_banner: "SEC",
+      wall_alarm_box: "ALARM",
+      wall_blue_key: "BLUE KEY",
+      wall_red_key: "RED KEY",
+      wall_pwr: "PWR",
+      console_ok: "OK",
+      console_alarm: "ALARM",
+      exit_terminal: "EXIT",
+      toxic_barrel: "TOXIC",
+      generator_pwr: "PWR",
+      ammo_shells: "12G",
+      blue_keycard: "KEY",
+      red_keycard: "RED",
+      strike_warn: "NOVA"
+    };
+    const dict = lang === "sr" ? fallbackSr : fallbackEn;
+    return dict[key] !== undefined ? dict[key] : fallback;
   }
 
   // Scharfe, schnelle separable 2-Pass-Kontur um 256x256-Sprites
@@ -352,11 +435,13 @@ window.MilutinTextures = (function () {
     }
   }
 
-  // ==================== WANDTEXTUREN (256x256 — RAZOR SHARP!) ====================
-  function buildWallTextures() {
+  // ==================== WANDTEXTUREN (256x256 — RAZOR SHARP & LOKALISIERT!) ====================
+  function buildWallTextures(lang) {
     const S = TEX_SIZE; // 256
     const H = S >> 1;   // 128
     const walls = {};
+    const lbl = (key, fb) => getTexLabel(lang, key, fb);
+    const isSr = lang === "sr";
 
     // 1: Neo-Industrie-Betonplatten + Cyan & Magenta Neon-Leisten + Rohre
     {
@@ -558,7 +643,7 @@ window.MilutinTextures = (function () {
       r(ctx, 98, 168, 60, 28, "#ff1b35");
       r(ctx, 104, 170, 22, 10, "#ffb0bc");
       r(ctx, 108, 172, 10, 4, "#ffffff");
-      drawPixelText(ctx, "SEC", 128, 130, 2, "#ffccd4");
+      drawPixelText(ctx, lbl("wall_sec_small", "SEC"), 128, 130, isSr ? 1.9 : 2.2, "#ffccd4");
 
       const buf = toPixelBuffer(c);
       markEmissive(buf, 0, 104, S, 16);
@@ -566,7 +651,7 @@ window.MilutinTextures = (function () {
       walls[4] = buf;
     }
 
-    // 5: EXIT-Wand (scharfe leuchtende grüne EXIT-Tür-Wand)
+    // 5: EXIT-Wand (scharfe leuchtende grüne EXIT/IZLAZ-Tür-Wand)
     {
       const c = makeCanvas(S, S);
       const ctx = makeCtx(c);
@@ -577,7 +662,7 @@ window.MilutinTextures = (function () {
       bevel(ctx, 0, S - 16, S, 16, "#161b1f", 3);
       bevel(ctx, 0, 0, 16, S, "#161b1f", 3);
       bevel(ctx, S - 16, 0, 16, S, "#161b1f", 3);
-      // Grüner Neon-Glow um das EXIT-Schild
+      // Grüner Neon-Glow um das EXIT/IZLAZ-Schild
       r(ctx, 18, 42, 220, 116, "rgba(40, 255, 120, 0.22)");
       r(ctx, 24, 48, 208, 104, "rgba(40, 255, 120, 0.22)");
       // Schild
@@ -586,7 +671,7 @@ window.MilutinTextures = (function () {
       ctx.lineWidth = 6;
       ctx.strokeRect(34, 58, 188, 84);
       r(ctx, 42, 66, 172, 68, "#0b4223");
-      drawPixelText(ctx, "EXIT", 128, 99, 6, "#dcffea");
+      drawPixelText(ctx, lbl("wall_exit", "EXIT"), 128, 99, isSr ? 4.8 : 6, "#dcffea");
       // Grüner Richtungspfeil unten
       r(ctx, 94, 182, 68, 32, "#26e666");
       r(ctx, 98, 184, 60, 8, "#b8ffd0");
@@ -731,7 +816,7 @@ window.MilutinTextures = (function () {
       bevel(ctx, 30, 180, 72, 42, "#0a1d33", 3);
       r(ctx, 40, 188, 52, 12, "#00e5ff");
       r(ctx, 46, 206, 26, 8, "#ffffff");
-      drawPixelText(ctx, "KEY", 186, 200, 2, "#7ee8ff");
+      drawPixelText(ctx, lbl("door_key", "KEY"), 186, 200, isSr ? 1.5 : 2, "#7ee8ff");
 
       const buf = toPixelBuffer(c);
       markEmissive(buf, 12, 88, 232, 76);
@@ -766,7 +851,7 @@ window.MilutinTextures = (function () {
         bevel(ctx, 30, 180, 72, 42, "#24070c", 3);
         r(ctx, 40, 188, 52, 12, "#ff3344");
         r(ctx, 46, 206, 26, 8, "#ffffff");
-        drawPixelText(ctx, "KEY", 186, 200, 2, "#ff99a8");
+        drawPixelText(ctx, lbl("door_key", "KEY"), 186, 200, isSr ? 1.5 : 2, "#ff99a8");
         const buf = toPixelBuffer(c);
         markEmissive(buf, 12, 88, 232, 76);
         markEmissive(buf, 40, 188, 52, 12);
@@ -816,7 +901,7 @@ window.MilutinTextures = (function () {
           ctx.stroke();
         });
         ellipseFill(ctx, 128, 110, 8, 8, 0, "#ccffdd");
-        drawPixelText(ctx, "TOXIC", 128, 158, 3, "#6effa6");
+        drawPixelText(ctx, lbl("wall_toxic", "TOXIC"), 128, 158, 3, "#6effa6");
         const buf = toPixelBuffer(c);
         markEmissive(buf, 32, 70, 192, 112);
         walls[11] = buf;
@@ -837,15 +922,19 @@ window.MilutinTextures = (function () {
         ctx.strokeStyle = "#ff3344";
         ctx.lineWidth = 4;
         ctx.strokeRect(26, 38, 204, 178);
-        // Leuchtendes rotes SEC-Banner
-        drawNeonTube(ctx, 34, 52, 188, 36, "#ffe0e4", "#e61e30", "rgba(255,35,55,0.32)");
-        drawPixelText(ctx, "SEC", 128, 70, 3.5, "#ffffff");
+        // Leuchtendes rotes SEC/SIGURNOST-Banner
+        drawNeonTube(ctx, 34, 52, 188, 36, "#ffe0e4", "#b81222", "rgba(255,35,55,0.32)");
+        r(ctx, 38, 55, 180, 30, "#9e0d1b");
+        ctx.strokeStyle = "#ff6b78";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(39, 56, 178, 28);
+        drawPixelText(ctx, lbl("wall_sec_banner", "SEC"), 128, 70, isSr ? 2.2 : 3.4, "#ffffff");
         // Verriegelungs-Warnsymbol & Statusbalken
         r(ctx, 46, 108, 164, 62, "#1c121a");
         ctx.strokeStyle = "#ff5566";
         ctx.lineWidth = 2.5;
         ctx.strokeRect(46, 108, 164, 62);
-        drawPixelText(ctx, "ALARM", 128, 139, 2.8, "#ff99a6");
+        drawPixelText(ctx, lbl("wall_alarm_box", "ALARM"), 128, 139, isSr ? 2.4 : 2.8, "#ff99a6");
         // Rote & gelbe Warn-LEDs
         [70, 106, 142, 178].forEach((lx, idx) => {
           ellipseFill(ctx, lx, 186, 8, 8, 0, idx % 2 === 0 ? "#ff2a3c" : "#ffb000");
@@ -875,8 +964,8 @@ window.MilutinTextures = (function () {
         r(ctx, 82, 74, 92, 14, "#ccfaff");
         roundRectFill(ctx, 86, 96, 40, 22, 3, "#ffe680");
         r(ctx, 136, 96, 36, 22, "#003570");
-        // Scharfe Pixel-Schrift BLUE KEY
-        drawPixelText(ctx, "BLUE KEY", 128, 168, 2.6, "#99f5ff");
+        // Scharfe Pixel-Schrift BLUE KEY / PLAVA KARTA
+        drawPixelText(ctx, lbl("wall_blue_key", "BLUE KEY"), 128, 168, isSr ? 1.9 : 2.6, "#99f5ff");
         drawNeonTube(ctx, 48, 198, 160, 12, "#e0ffff", "#00c8ff", "rgba(0,200,255,0.3)");
         const buf = toPixelBuffer(c);
         markEmissive(buf, 34, 34, 188, 188);
@@ -1008,7 +1097,7 @@ window.MilutinTextures = (function () {
         r(ctx, 84, 64, 88, 86, "#261f0a");
         // Blitzsymbol
         fillPoly(ctx, [[132, 72], [106, 110], [124, 110], [116, 142], [150, 100], [132, 100], [140, 72]], "#ffdd33");
-        drawPixelText(ctx, "PWR", 128, 174, 3, "#ffdd33");
+        drawPixelText(ctx, lbl("wall_pwr", "PWR"), 128, 174, isSr ? 2.1 : 3, "#ffdd33");
         const buf = toPixelBuffer(c);
         markEmissive(buf, 82, 62, 92, 92);
         walls[18] = buf;
@@ -1030,7 +1119,7 @@ window.MilutinTextures = (function () {
         r(ctx, 82, 74, 92, 14, "#ffd0d6");
         roundRectFill(ctx, 86, 96, 40, 22, 3, "#ffe680");
         r(ctx, 136, 96, 36, 22, "#4d050d");
-        drawPixelText(ctx, "RED KEY", 128, 168, 2.4, "#ff99a6");
+        drawPixelText(ctx, lbl("wall_red_key", "RED KEY"), 128, 168, isSr ? 1.75 : 2.4, "#ff99a6");
         drawNeonTube(ctx, 48, 198, 160, 12, "#ffe0e6", "#ff2240", "rgba(255,34,64,0.35)");
         const buf = toPixelBuffer(c);
         markEmissive(buf, 34, 34, 188, 188);
@@ -1209,8 +1298,10 @@ window.MilutinTextures = (function () {
     return c;
   }
 
-  function buildSprites() {
+  function buildSprites(lang) {
     const sp = {};
+    const lbl = (key, fb) => getTexLabel(lang, key, fb);
+    const isSr = lang === "sr";
 
     // ==================== GEGNER (256x256, HOCHAUFGELÖST & PLASTISCH) ====================
 
@@ -2037,14 +2128,14 @@ window.MilutinTextures = (function () {
         roundRectFill(ctx, 82, 68, 92, 60, 8, makeRadGrad(ctx, 120, 90, 4, 58, ["#5eff96", "#16b84e", "#085924"]));
         drawScanlines(ctx, 82, 68, 92, 60, 4);
         r(ctx, 88, 73, 54, 5, "rgba(220,255,232,0.65)");
-        drawPixelText(ctx, "OK", 128, 99, 4, "#e6ffed");
+        drawPixelText(ctx, lbl("console_ok", "OK"), 128, 99, 4, "#e6ffed");
       } else {
         // Roter Alarm-Monitor mit Warndreieck & Scanlines
         ellipseFill(ctx, 128, 98, 68, 52, 0, makeRadGrad(ctx, 128, 98, 6, 68, ["rgba(255,42,42,0.48)", "rgba(255,42,42,0)"]));
         roundRectFill(ctx, 82, 68, 92, 60, 8, makeRadGrad(ctx, 120, 90, 4, 58, ["#ff7373", "#e01822", "#6e050a"]));
         drawScanlines(ctx, 82, 68, 92, 60, 4);
         r(ctx, 88, 73, 54, 5, "rgba(255,210,210,0.65)");
-        drawPixelText(ctx, "ALARM", 128, 100, 2.2, "#ffffff");
+        drawPixelText(ctx, lbl("console_alarm", "ALARM"), 128, 100, isSr ? 1.8 : 2.2, "#ffffff");
       }
 
       // Schräge Bedienpult-Leiste mit Tasten, LEDs & Kippschaltern
@@ -2164,7 +2255,7 @@ window.MilutinTextures = (function () {
       ctx.lineWidth = 2.5;
       ctx.stroke();
       drawScanlines(ctx, 82, 46, 112, 76, 4);
-      drawPixelText(ctx, "EXIT", 128, 84, 4.5, "#99ffbb");
+      drawPixelText(ctx, lbl("exit_terminal", "EXIT"), 128, 84, isSr ? 3.0 : 4.5, "#99ffbb");
       // Großer leuchtender Aktivierungsknopf in Metallrahmen
       roundRectFill(ctx, 82, 146, 92, 56, 10, makeLinGrad(ctx, 82, 146, 174, 202, ["#3b5248", "#111f1a"]));
       ellipseFill(ctx, 128, 174, 34, 22, 0, makeRadGrad(ctx, 120, 168, 3, 36, ["#e6ffed", "#44ff88", "#0f8c40"]));
@@ -2250,7 +2341,7 @@ window.MilutinTextures = (function () {
       ctx.lineWidth = 3;
       ctx.stroke();
       ellipseFill(ctx, 128, 169, 18, 18, 0, "#0a2412");
-      drawPixelText(ctx, "TOXIC", 128, 169, 1.4, "#99ffbb");
+      drawPixelText(ctx, lbl("toxic_barrel", "TOXIC"), 128, 169, 1.4, "#99ffbb");
     });
 
     // --- INDUSTRIE-GENERATOR / STROMKASTEN (256x256, Kühlerrippen, Warnband & Volt-Display) ---
@@ -2277,7 +2368,7 @@ window.MilutinTextures = (function () {
       roundRectFill(ctx, 66, 62, 124, 76, 6, "#0b1118");
       ellipseFill(ctx, 128, 100, 62, 42, 0, makeRadGrad(ctx, 128, 100, 4, 62, ["rgba(0,240,255,0.38)", "rgba(0,200,255,0)"]));
       drawScanlines(ctx, 74, 70, 108, 60, 4);
-      drawPixelText(ctx, "PWR", 128, 100, 2.8, "#66f2ff");
+      drawPixelText(ctx, lbl("generator_pwr", "PWR"), 128, 100, isSr ? 2.1 : 2.8, "#66f2ff");
       // Lüftungsschlitze unten Mitte
       for (let vy = 148; vy < 182; vy += 8) r(ctx, 74, vy, 108, 4, "#0c0f16");
       // Status-LEDs
@@ -2385,7 +2476,7 @@ window.MilutinTextures = (function () {
       // Warn-/Munitionsstreifen auf der Box
       r(ctx, 48, 152, 160, 52, "#7a0f15");
       r(ctx, 56, 160, 144, 12, "#ffd866");
-      drawPixelText(ctx, "12G", 128, 186, 2, "#ffe8cc");
+      drawPixelText(ctx, lbl("ammo_shells", "12G"), 128, 186, isSr ? 1.5 : 2, "#ffe8cc");
       // 5 detaillierte Schrotpatronen mit rotem Hülsenkörper, Messingfuß & Glanz
       for (let i = 0; i < 5; i++) {
         const x = 58 + i * 30;
@@ -2464,7 +2555,7 @@ window.MilutinTextures = (function () {
       r(ctx, 66, 150, 42, 6, "#ffe680");
       // Weißer ID-Streifen & Schloss-Symbol rechts
       roundRectFill(ctx, 134, 128, 68, 38, 5, "#003570");
-      drawPixelText(ctx, "KEY", 168, 147, 2.2, "#ccfaff");
+      drawPixelText(ctx, lbl("blue_keycard", "KEY"), 168, 147, isSr ? 1.5 : 2.2, "#ccfaff");
     }, false);
 
     sp.red_keycard = buildSpriteCanvas((ctx) => {
@@ -2478,7 +2569,7 @@ window.MilutinTextures = (function () {
       r(ctx, 66, 136, 42, 6, "#ffe680");
       r(ctx, 66, 150, 42, 6, "#ffe680");
       roundRectFill(ctx, 134, 128, 68, 38, 5, "#520712");
-      drawPixelText(ctx, "RED", 168, 147, 2.2, "#ffd0d6");
+      drawPixelText(ctx, lbl("red_keycard", "RED"), 168, 147, 2.2, "#ffd0d6");
     }, false);
 
     // --- PROJEKTILE & EFFEKTE (256x256 — HOCHAUFGELÖST, ORGANISCH & DETAILLIERT!) ---
@@ -2641,7 +2732,7 @@ window.MilutinTextures = (function () {
       ctx.strokeStyle = "#ffee66";
       ctx.lineWidth = 6;
       ctx.stroke();
-      drawPixelText(ctx, "NOVA", cx, cy + 12, 4, "#ffffff");
+      drawPixelText(ctx, lbl("strike_warn", "NOVA"), cx, cy + 12, 4, "#ffffff");
     }, false);
 
     // 3. Fliegende RPG-Rakete (detaillierter Gefechtskopf, Metallzylinder, Flossen & Feuerstrahl!)
@@ -3490,21 +3581,56 @@ window.MilutinTextures = (function () {
   }
 
   let cached = null;
+  let sharedFloors = null;
+  let sharedWeapons = null;
+  let sharedFaces = null;
+  const wallCacheByLang = {};
+  const spriteCacheByLang = {};
+  let cachedLang = null;
 
-  function init() {
-    if (cached) return cached;
-    cached = {
-      walls: buildWallTextures(),
-      floors: buildFloorCeilTextures(),
-      sprites: buildSprites(),
-      weapons: buildWeapons(),
-      faces: buildMilutinFaces()
-    };
+  function resolveLang(lang) {
+    if (lang === "sr" || lang === "en") return lang;
+    if (window.MilutinI18n && typeof window.MilutinI18n.getLanguage === "function") {
+      return window.MilutinI18n.getLanguage();
+    }
+    return "sr";
+  }
+
+  function init(lang) {
+    const activeLang = resolveLang(lang);
+    if (!sharedFloors) sharedFloors = buildFloorCeilTextures();
+    if (!sharedWeapons) sharedWeapons = buildWeapons();
+    if (!sharedFaces) sharedFaces = buildMilutinFaces();
+
+    if (!wallCacheByLang[activeLang]) wallCacheByLang[activeLang] = buildWallTextures(activeLang);
+    if (!spriteCacheByLang[activeLang]) spriteCacheByLang[activeLang] = buildSprites(activeLang);
+
+    if (!cached) {
+      cached = {
+        walls: wallCacheByLang[activeLang],
+        floors: sharedFloors,
+        sprites: spriteCacheByLang[activeLang],
+        weapons: sharedWeapons,
+        faces: sharedFaces,
+        lang: activeLang
+      };
+      cachedLang = activeLang;
+    } else if (cachedLang !== activeLang) {
+      cached.walls = wallCacheByLang[activeLang];
+      cached.sprites = spriteCacheByLang[activeLang];
+      cached.lang = activeLang;
+      cachedLang = activeLang;
+    }
     return cached;
+  }
+
+  function setLanguage(lang) {
+    return init(lang);
   }
 
   return {
     init,
+    setLanguage,
     TEX_SIZE,
     SPRITE_SIZE,
     WEAPON_W,

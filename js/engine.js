@@ -10,14 +10,28 @@ window.MilutinEngine = (function () {
   const INV_255 = 1 / 255;
 
   const RES_PRESETS = [
-    { id: "legacy", label: "RETRO",  rw: 320, rh: 144 },
-    { id: "low",    label: "LOW",    rw: 400, rh: 180 },
-    { id: "medium", label: "MITTEL", rw: 480, rh: 216 },
-    { id: "high",   label: "HOCH",   rw: 640, rh: 288 }
+    { id: "legacy", labelKey: "res_legacy", rw: 320, rh: 144 },
+    { id: "low",    labelKey: "res_low",    rw: 400, rh: 180 },
+    { id: "medium", labelKey: "res_medium", rw: 480, rh: 216 },
+    { id: "high",   labelKey: "res_high",   rw: 640, rh: 288 }
   ];
   const RES_MODES = ["auto", "high", "medium", "low", "legacy"];
   const MAX_DYN_LIGHTS = 12;
   const STATIC_LIGHT_RANGE_BONUS = 16;
+
+  function t(key, params) {
+    if (window.MilutinI18n && typeof window.MilutinI18n.t === "function") {
+      return window.MilutinI18n.t(key, params);
+    }
+    return key;
+  }
+
+  function getResPresetLabel(preset) {
+    if (window.MilutinI18n && typeof window.MilutinI18n.getResLabel === "function") {
+      return window.MilutinI18n.getResLabel(preset.id);
+    }
+    return preset.id.toUpperCase();
+  }
 
   function createRenderer(canvas, tex) {
     const ctx = canvas.getContext("2d");
@@ -92,7 +106,7 @@ window.MilutinEngine = (function () {
       evalCount = 0;
       slowFrames = 0;
       if (fromAuto && typeof onAutoResChange === "function") {
-        onAutoResChange(preset);
+        onAutoResChange({ ...preset, label: getResPresetLabel(preset) });
       }
     }
 
@@ -165,11 +179,17 @@ window.MilutinEngine = (function () {
       return {
         mode: resMode,
         tier: activeTier,
-        label: p.label,
+        presetId: p.id,
+        label: getResPresetLabel(p),
         rw: RW,
         rh: RH,
         fps: lastFps
       };
+    }
+
+    function invalidateLevelCache() {
+      cachedLevel = null;
+      cachedDoorMask = -1;
     }
 
     // ==================== LEVEL- & LICHT-CACHE ====================
@@ -1520,44 +1540,44 @@ window.MilutinEngine = (function () {
       const ov = getActiveOverlord(state);
       if (!ov) return;
 
-      const w = 276;
+      const w = 316;
       const h = 28;
       const x = Math.floor((VIEW_W - w) * 0.5);
       const y = 4;
-      const t = state.level ? state.level.time : 0;
+      const tNow = state.level ? state.level.time : 0;
 
       let borderCol = "#cc66ff";
       let barCol = "#c43cff";
       let titleCol = "#f0d8ff";
-      let statusText = "PHASE 1";
+      let statusText = t("boss_phase1");
       let statusCol = "#d8a6ff";
 
       if (ov.dying) {
-        const blink = Math.sin(t * 22) > 0;
+        const blink = Math.sin(tNow * 22) > 0;
         borderCol = blink ? "#ffee66" : "#ff5522";
         barCol = "#ff9922";
         titleCol = "#ffeeaa";
-        statusText = "KERN-KOLLAPS!";
+        statusText = t("boss_core_collapse_bang");
         statusCol = "#ffee66";
       } else if (ov.shieldTimer > 0) {
-        const pulse = 0.78 + 0.22 * Math.sin(t * 12);
+        const pulse = 0.78 + 0.22 * Math.sin(tNow * 12);
         borderCol = "#00f0ff";
         barCol = `rgba(0, 235, 255, ${pulse})`;
         titleCol = "#ccffff";
-        statusText = "SCHILD AKTIV";
+        statusText = t("boss_shield_active");
         statusCol = "#55f8ff";
       } else if (ov.phase === 3) {
-        const blink = Math.sin(t * 10) > 0 ? "#ff4411" : "#ff9922";
+        const blink = Math.sin(tNow * 10) > 0 ? "#ff4411" : "#ff9922";
         borderCol = blink;
         barCol = blink;
         titleCol = "#ffddaa";
-        statusText = "KERN-KOLLAPS";
+        statusText = t("boss_core_collapse");
         statusCol = "#ff7755";
       } else if (ov.phase === 2) {
         borderCol = "#dd44ff";
         barCol = "#e038ff";
         titleCol = "#ffddff";
-        statusText = "PHASE 2 [WUT]";
+        statusText = t("boss_phase2_rage");
         statusCol = "#ff88ee";
       }
 
@@ -1574,13 +1594,16 @@ window.MilutinEngine = (function () {
       ctx.font = "bold 10px 'Courier New', monospace";
       ctx.textAlign = "left";
       ctx.fillStyle = titleCol;
-      ctx.fillText("★ ALIEN OVERLORD ★", x + 8, y + 12);
+      ctx.fillText(t("boss_overlord_title"), x + 8, y + 12);
 
+      const hpStr = `${Math.ceil(ov.hp)}/${ov.maxHp}`;
+      const hpW = ctx.measureText(hpStr).width;
       ctx.textAlign = "right";
-      ctx.fillStyle = statusCol;
-      ctx.fillText(statusText, x + w - 66, y + 12);
       ctx.fillStyle = "#e8d8ff";
-      ctx.fillText(`${Math.ceil(ov.hp)}/${ov.maxHp}`, x + w - 8, y + 12);
+      ctx.fillText(hpStr, x + w - 8, y + 12);
+
+      ctx.fillStyle = statusCol;
+      ctx.fillText(statusText, x + w - 16 - hpW, y + 12);
 
       // Breite HP-Leiste mit Phasen-Markierungen bei 60% und 30%
       const barX = x + 7;
@@ -1652,10 +1675,10 @@ window.MilutinEngine = (function () {
 
         const ratio = Math.max(0, Math.min(1, e.hp / e.maxHp));
         let label = e.type === "boss"
-          ? (e.enraged ? "OCTABRAIN [WÜTET]" : "OCTABRAIN")
+          ? (e.enraged ? t("enemy_octabrain_rage") : t("enemy_octabrain"))
           : e.type === "overlord"
-            ? (e.shieldTimer > 0 ? "OVERLORD [SCHILD]" : e.phase === 3 ? "OVERLORD [KOLLAPS]" : "ALIEN OVERLORD")
-            : e.type === "pigcop" ? "PIG COP" : "TROOPER";
+            ? (e.shieldTimer > 0 ? t("enemy_overlord_shield") : e.phase === 3 ? t("enemy_overlord_collapse") : t("enemy_overlord"))
+            : e.type === "pigcop" ? t("enemy_pigcop") : t("enemy_trooper");
 
         const isBossType = e.type === "boss" || e.type === "overlord";
         ctx.font = "bold 10px 'Courier New', monospace";
@@ -1708,8 +1731,8 @@ window.MilutinEngine = (function () {
       ctx.font = "bold 11px 'Courier New', monospace";
       ctx.fillStyle = "#e0d5c2";
       ctx.textAlign = "left";
-      ctx.fillText("HEALTH", 18, y0 + 25);
-      ctx.fillText("ARMOR", 104, y0 + 25);
+      ctx.fillText(t("hud_health"), 18, y0 + 25);
+      ctx.fillText(t("hud_armor"), 104, y0 + 25);
 
       const hp = Math.max(0, Math.ceil(p.hp));
       ctx.font = "bold 29px 'Courier New', monospace";
@@ -1732,7 +1755,7 @@ window.MilutinEngine = (function () {
       ctx.font = "bold 9px 'Courier New', monospace";
       ctx.fillStyle = "#ffbe33";
       ctx.textAlign = "center";
-      ctx.fillText("MILUTIN", VIEW_W * 0.5, y0 + 11);
+      ctx.fillText(t("hud_milutin"), VIEW_W * 0.5, y0 + 11);
 
       const rx = VIEW_W * 0.5 + 46;
       ctx.fillStyle = "#151214";
@@ -1740,7 +1763,9 @@ window.MilutinEngine = (function () {
       ctx.strokeStyle = "#7a6a57";
       ctx.strokeRect(rx, y0 + 10, VIEW_W - rx - 10, 54);
 
-      const wNames = ["PISTOL", "SHOTGUN", "RPG"];
+      const wNames = (window.MilutinI18n && typeof window.MilutinI18n.getWeaponNames === "function")
+        ? window.MilutinI18n.getWeaponNames()
+        : [t("hud_weapon_pistol"), t("hud_weapon_shotgun"), t("hud_weapon_rpg")];
       const wAmmo = [null, p.ammoShells, p.ammoRockets];
 
       ctx.font = "bold 11px 'Courier New', monospace";
@@ -1751,7 +1776,7 @@ window.MilutinEngine = (function () {
       ctx.font = "bold 29px 'Courier New', monospace";
       if (p.weapon === 0) {
         ctx.fillStyle = "#ffd866";
-        ctx.fillText("INF", rx + 10, y0 + 55);
+        ctx.fillText(t("hud_inf"), rx + 10, y0 + 55);
       } else {
         const val = wAmmo[p.weapon];
         ctx.fillStyle = val > 0 ? "#ffd866" : "#ff3b3b";
@@ -1761,17 +1786,17 @@ window.MilutinEngine = (function () {
       ctx.font = "bold 11px 'Courier New', monospace";
       const wsY = y0 + 53;
       for (let i = 0; i < 3; i++) {
-        const wx = rx + 88 + i * 26;
+        const wx = rx + 76 + i * 23;
         const owned = p.weaponsOwned[i];
         const selected = p.weapon === i;
         ctx.fillStyle = selected ? "#e08e14" : owned ? "#3c352e" : "#1c191c";
-        ctx.fillRect(wx, wsY - 14, 22, 17);
+        ctx.fillRect(wx, wsY - 14, 20, 17);
         ctx.strokeStyle = selected ? "#ffe8a8" : "#59504a";
         ctx.lineWidth = 1;
-        ctx.strokeRect(wx, wsY - 14, 22, 17);
+        ctx.strokeRect(wx, wsY - 14, 20, 17);
         ctx.fillStyle = selected ? "#120800" : owned ? "#f0e6d2" : "#5c5550";
         ctx.textAlign = "center";
-        ctx.fillText(String(i + 1), wx + 11, wsY);
+        ctx.fillText(String(i + 1), wx + 10, wsY);
       }
 
       // Zwei Keycard-Slots: BLAU & ROT
@@ -1793,7 +1818,7 @@ window.MilutinEngine = (function () {
         ctx.font = "bold 8px 'Courier New', monospace";
         ctx.fillStyle = "#4a5a70";
         ctx.textAlign = "center";
-        ctx.fillText("BLU", bkX + 13, ky + 13);
+        ctx.fillText(t("hud_blue_key_empty"), bkX + 13, ky + 13);
       }
 
       ctx.fillStyle = "#1a0d10";
@@ -1810,14 +1835,14 @@ window.MilutinEngine = (function () {
         ctx.font = "bold 8px 'Courier New', monospace";
         ctx.fillStyle = "#704048";
         ctx.textAlign = "center";
-        ctx.fillText("ROT", rkX + 13, ky + 13);
+        ctx.fillText(t("hud_red_key_empty"), rkX + 13, ky + 13);
       }
 
       const lvlCode = state.level.code || "E1L1";
       ctx.font = "bold 9px 'Courier New', monospace";
       ctx.fillStyle = "#c4b9a6";
       ctx.textAlign = "right";
-      ctx.fillText(`${lvlCode} • KILLS ${state.level.stats.kills}/${state.level.stats.totalKills}`, VIEW_W - 12, y0 + 54);
+      ctx.fillText(t("hud_kills", { code: lvlCode, kills: state.level.stats.kills, total: state.level.stats.totalKills }), VIEW_W - 10, y0 + 54);
     }
 
     function pickMilutinFace(p) {
@@ -1836,15 +1861,27 @@ window.MilutinEngine = (function () {
       const msgStartY = hasOverlordHud ? 34 : 8;
 
       ctx.textAlign = "left";
-      ctx.font = "bold 12px 'Courier New', monospace";
+      const maxMsgRight = state.showMap ? (VIEW_W - 168) : (VIEW_W - 8);
+      const maxMsgW = Math.max(120, maxMsgRight - 8);
       const maxMsgs = Math.min(3, state.messages.length);
       for (let i = 0; i < maxMsgs; i++) {
         const msg = state.messages[i];
         const alpha = Math.min(1, msg.timer);
         ctx.save();
         ctx.globalAlpha = alpha;
-        ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
-        ctx.fillRect(8, msgStartY + i * 17, ctx.measureText(msg.text).width + 10, 16);
+        ctx.font = "bold 12px 'Courier New', monospace";
+        let txtW = ctx.measureText(msg.text).width;
+        if (txtW + 10 > maxMsgW) {
+          ctx.font = "bold 10px 'Courier New', monospace";
+          txtW = ctx.measureText(msg.text).width;
+          if (txtW + 10 > maxMsgW) {
+            ctx.font = "bold 9px 'Courier New', monospace";
+            txtW = ctx.measureText(msg.text).width;
+          }
+        }
+        const boxW = Math.min(maxMsgW, txtW + 10);
+        ctx.fillStyle = "rgba(0, 0, 0, 0.72)";
+        ctx.fillRect(8, msgStartY + i * 17, boxW, 16);
         ctx.fillStyle = msg.color || "#f2e6c9";
         ctx.fillText(msg.text, 13, msgStartY + 12 + i * 17);
         ctx.restore();
@@ -1868,7 +1905,7 @@ window.MilutinEngine = (function () {
 
       if (state.milutinLineTimer > 0 && state.milutinLine) {
         const alpha = Math.min(1, state.milutinLineTimer * 2);
-        const by = Math.max(36, promptTopY - 28);
+        const by = Math.max(36, promptTopY - 32);
         ctx.save();
         ctx.globalAlpha = alpha;
         ctx.font = "bold 14px 'Courier New', monospace";
@@ -1988,7 +2025,7 @@ window.MilutinEngine = (function () {
       ctx.font = "bold 9px 'Courier New', monospace";
       ctx.fillStyle = "#ffb000";
       ctx.textAlign = "left";
-      ctx.fillText(`MAP [M] ${level.code || ""}`, ox + 6, oy + mh - 3);
+      ctx.fillText(t("automap_label", { code: level.code || "" }), ox + 6, oy + mh - 3);
       ctx.restore();
     }
 
@@ -2010,6 +2047,7 @@ window.MilutinEngine = (function () {
       setResMode,
       cycleResMode,
       getResInfo,
+      invalidateLevelCache,
       set onAutoResChange(fn) { onAutoResChange = fn; },
       VIEW_W,
       VIEW_H,

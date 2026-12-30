@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="sr-Latn">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MILUTIN 3D — TOXIC DEPOT (Browser Edition)</title>
+  <title id="page-title">MILUTIN 3D — TOKSIČNO SKLADIŠTE (Browser izdanje)</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23181420'/%3E%3Crect x='3' y='3' width='10' height='10' fill='%23ffb000'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -14,36 +14,43 @@
     <!-- Titelbildschirm -->
     <div id="menu-overlay" class="overlay">
       <div class="menu-box title-box">
-        <div id="menu-badge" class="title-badge">BUILD-ENGINE TRIBUTE • E1L1 • 26×26</div>
+        <div id="menu-badge" class="title-badge">BUILD-ENGINE OMAŽ • E1L1 • 26×26</div>
         <h1 class="game-title">MILUTIN<span>3D</span></h1>
-        <h2 id="menu-subtitle" class="game-subtitle">TOXIC DEPOT</h2>
-        <p class="milutin-quote">"It's time to kick ass and chew bubble gum... and I'm all outta gum."</p>
+        <h2 id="menu-subtitle" class="game-subtitle">TOKSIČNO SKLADIŠTE</h2>
+        <p id="menu-quote" class="milutin-quote">"Vreme je da razbijamo guzice i žvaćemo žvaku... a žvake više nemam."</p>
 
-        <div class="level-selector" role="group" aria-label="Level wählen">
-          <button id="btn-lvl-1" class="btn-level btn-level-active">E1L1: TOXIC DEPOT</button>
-          <button id="btn-lvl-2" class="btn-level">E1L2: ALIEN REACTOR</button>
+        <div id="level-selector" class="level-selector" role="group" aria-label="Izbor nivoa">
+          <button id="btn-lvl-1" class="btn-level btn-level-active">E1L1: TOKSIČNO SKLADIŠTE</button>
+          <button id="btn-lvl-2" class="btn-level">E1L2: VANZEMALJSKI REAKTOR</button>
         </div>
 
         <div class="menu-actions">
-          <button id="btn-start" class="btn-primary">E1L1 STARTEN</button>
-          <button id="btn-sound-toggle" class="btn-secondary">SOUND: AN</button>
-          <button id="btn-music-toggle" class="btn-secondary">MUSIK: AN</button>
-          <button id="btn-crt-toggle" class="btn-secondary">CRT-LOOK: AN</button>
-          <button id="btn-res-toggle" class="btn-secondary">GRAFIK: AUTO</button>
+          <button id="btn-start" class="btn-primary">POKRENI E1L1</button>
+          <button id="btn-sound-toggle" class="btn-secondary">ZVUK: UKLJUČEN</button>
+          <button id="btn-music-toggle" class="btn-secondary">MUZIKA: UKLJUČENA</button>
+          <button id="btn-crt-toggle" class="btn-secondary">CRT: UKLJUČEN</button>
+          <button id="btn-res-toggle" class="btn-secondary">GRAFIKA: AUTO</button>
         </div>
-        <div id="menu-perf-info" class="perf-info">Auflösung: AUTO (640×288) • 60 FPS</div>
+
+        <div class="lang-selector" role="group" aria-label="Language / Jezik">
+          <span id="menu-lang-label" class="lang-label">JEZIK:</span>
+          <button id="btn-lang-sr" class="btn-lang btn-lang-active" data-lang="sr">SRPSKI</button>
+          <button id="btn-lang-en" class="btn-lang" data-lang="en">ENGLISH</button>
+        </div>
+
+        <div id="menu-perf-info" class="perf-info">Rezolucija: AUTO (VISOKA 640×288) • 60 FPS</div>
 
         <div class="controls-grid">
-          <div class="ctrl-item"><span class="key">W A S D</span> Bewegen</div>
-          <div class="ctrl-item"><span class="key">MAUS</span> Umsehen &amp; Zielen (Hoch/Runter)</div>
-          <div class="ctrl-item"><span class="key">LMT / STRG</span> Schießen</div>
-          <div class="ctrl-item"><span class="key">E</span> Benutzen / Tür / Schalter / Klo</div>
-          <div class="ctrl-item"><span class="key">1 2 3 / RAD</span> Waffen (Pistole, Shotgun, RPG)</div>
-          <div class="ctrl-item"><span class="key">F</span> Mighty Boot Tritt</div>
-          <div class="ctrl-item"><span class="key">SPACE / C</span> Springen / Ducken</div>
-          <div class="ctrl-item"><span class="key">SHIFT</span> Sprinten</div>
-          <div class="ctrl-item"><span class="key">M / TAB</span> Automap (Karte)</div>
-          <div class="ctrl-item"><span class="key">ESC / P</span> Pause</div>
+          <div class="ctrl-item"><span class="key">W A S D</span> <span id="ctrl-move">Kretanje</span></div>
+          <div class="ctrl-item"><span id="ctrl-key-mouse" class="key">MIŠ</span> <span id="ctrl-mouse">Razgledanje i nišanjenje (Gore/Dole)</span></div>
+          <div class="ctrl-item"><span id="ctrl-key-shoot" class="key">LMT / CTRL</span> <span id="ctrl-shoot">Pucanje</span></div>
+          <div class="ctrl-item"><span class="key">E</span> <span id="ctrl-use">Koristi / Vrata / Prekidač / WC</span></div>
+          <div class="ctrl-item"><span id="ctrl-key-weapons" class="key">1 2 3 / TOČKIĆ</span> <span id="ctrl-weapons">Oružje (Pištolj, Sačmarica, RPG)</span></div>
+          <div class="ctrl-item"><span class="key">F</span> <span id="ctrl-boot">Snažan udarac čizmom</span></div>
+          <div class="ctrl-item"><span class="key">SPACE / C</span> <span id="ctrl-jump-crouch">Skok / Čučanj</span></div>
+          <div class="ctrl-item"><span class="key">SHIFT</span> <span id="ctrl-sprint">Trčanje</span></div>
+          <div class="ctrl-item"><span class="key">M / TAB</span> <span id="ctrl-automap">Automapa (Karta)</span></div>
+          <div class="ctrl-item"><span class="key">ESC / P</span> <span id="ctrl-pause">Pauza</span></div>
         </div>
       </div>
     </div>
@@ -51,28 +58,33 @@
     <!-- Pause-Bildschirm -->
     <div id="pause-overlay" class="overlay hidden">
       <div class="menu-box">
-        <h2 class="screen-heading">PAUSE</h2>
-        <p id="pause-level-info" class="screen-sub">E1L1: TOXIC DEPOT • Drücke ESC zum Fortsetzen.</p>
+        <h2 id="pause-heading" class="screen-heading">PAUZA</h2>
+        <p id="pause-level-info" class="screen-sub">E1L1: TOKSIČNO SKLADIŠTE • Pritisni ESC za nastavak.</p>
         <div class="menu-actions">
-          <button id="btn-resume" class="btn-primary">WEITERSPIELEN</button>
-          <button id="btn-sound-pause" class="btn-secondary">SOUND: AN</button>
-          <button id="btn-music-pause" class="btn-secondary">MUSIK: AN</button>
-          <button id="btn-res-pause" class="btn-secondary">GRAFIK: AUTO</button>
-          <button id="btn-restart-pause" class="btn-secondary">LEVEL NEU STARTEN</button>
-          <button id="btn-menu-pause" class="btn-secondary">HAUPTMENÜ</button>
+          <button id="btn-resume" class="btn-primary">NASTAVI IGRU</button>
+          <button id="btn-sound-pause" class="btn-secondary">ZVUK: UKLJUČEN</button>
+          <button id="btn-music-pause" class="btn-secondary">MUZIKA: UKLJUČENA</button>
+          <button id="btn-res-pause" class="btn-secondary">GRAFIKA: AUTO</button>
+          <button id="btn-restart-pause" class="btn-secondary">PONOVO POKRENI NIVO</button>
+          <button id="btn-menu-pause" class="btn-secondary">GLAVNI MENI</button>
         </div>
-        <div id="pause-perf-info" class="perf-info">Auflösung: AUTO (640×288) • 60 FPS</div>
+        <div class="lang-selector" role="group" aria-label="Language / Jezik">
+          <span id="pause-lang-label" class="lang-label">JEZIK:</span>
+          <button id="btn-lang-sr-pause" class="btn-lang btn-lang-active" data-lang="sr">SRPSKI</button>
+          <button id="btn-lang-en-pause" class="btn-lang" data-lang="en">ENGLISH</button>
+        </div>
+        <div id="pause-perf-info" class="perf-info">Rezolucija: AUTO (VISOKA 640×288) • 60 FPS</div>
       </div>
     </div>
 
     <!-- Game Over -->
     <div id="gameover-overlay" class="overlay hidden">
       <div class="menu-box gameover-box">
-        <h2 class="screen-heading danger">MILUTIN IST GEFALLEN</h2>
-        <p id="gameover-quote" class="milutin-quote">"My boot...!"</p>
+        <h2 id="gameover-heading" class="screen-heading danger">MILUTIN JE PAO</h2>
+        <p id="gameover-quote" class="milutin-quote">"Moja čizma...!"</p>
         <div class="menu-actions">
-          <button id="btn-retry" class="btn-primary">NOCHMAL VERSUCHEN</button>
-          <button id="btn-menu-over" class="btn-secondary">HAUPTMENÜ</button>
+          <button id="btn-retry" class="btn-primary">POKUŠAJ PONOVO</button>
+          <button id="btn-menu-over" class="btn-secondary">GLAVNI MENI</button>
         </div>
       </div>
     </div>
@@ -80,24 +92,27 @@
     <!-- Level Geschafft -->
     <div id="win-overlay" class="overlay hidden">
       <div class="menu-box win-box">
-        <div id="win-badge" class="title-badge">E1L1 ABGESCHLOSSEN</div>
-        <h2 id="win-heading" class="screen-heading victory">HAIL TO THE KING, BABY!</h2>
-        <p id="win-sub" class="screen-sub">Toxic Depot gesäubert. Alien-Bedrohung neutralisiert.</p>
+        <div id="win-badge" class="title-badge">E1L1 ZAVRŠEN</div>
+        <h2 id="win-heading" class="screen-heading victory">SLAVA KRALJU, DUŠO!</h2>
+        <p id="win-sub" class="screen-sub">Toksično skladište očišćeno. Spreman za veliki E1L2 — VANZEMALJSKI REAKTOR!</p>
         <div id="stats-grid" class="stats-grid"></div>
         <div class="menu-actions">
-          <button id="btn-next-level" class="btn-primary">NÄCHSTES LEVEL (E1L2)</button>
-          <button id="btn-play-again" class="btn-secondary">LEVEL NOCHMAL SPIELEN</button>
-          <button id="btn-menu-win" class="btn-secondary">HAUPTMENÜ</button>
+          <button id="btn-next-level" class="btn-primary">SLEDEĆI NIVO (E1L2)</button>
+          <button id="btn-play-again" class="btn-secondary">IGRAJ NIVOU PONOVO</button>
+          <button id="btn-menu-win" class="btn-secondary">GLAVNI MENI</button>
         </div>
       </div>
     </div>
 
     <!-- Klick-zum-Fangen Hinweis falls Pointer Lock verloren -->
     <div id="click-hint" class="click-hint hidden">
-      Klicken um Maussteuerung zu aktivieren
+      Klikni da aktiviraš upravljanje mišem
     </div>
   </div>
 
+  <script src="js/i18n.js"></script>
+  <script src="js/voice_sr.js"></script>
+  <script src="js/voice_en.js"></script>
   <script src="js/textures.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/level.js"></script>

@@ -80,21 +80,22 @@ html, body {
 }
 
 .menu-box {
-  width: 92%;
-  max-width: 520px;
+  width: 94%;
+  max-width: 540px;
   max-height: 96%;
+  overflow-y: auto;
   border: 2px solid #d98218;
   background: linear-gradient(180deg, rgba(28, 24, 32, 0.96), rgba(16, 14, 20, 0.98));
   box-shadow:
     0 0 0 2px #1a1410,
     0 10px 30px rgba(0, 0, 0, 0.85),
     inset 0 0 18px rgba(217, 130, 24, 0.14);
-  padding: 14px 18px;
+  padding: 10px 16px;
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .title-badge {
@@ -319,4 +320,45 @@ button:active {
   padding: 4px 12px;
   font-size: clamp(9px, 1.2vw, 12px);
   pointer-events: none;
+}
+
+.lang-selector {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 2px 0;
+}
+
+.lang-label {
+  font-size: clamp(9px, 1.15vw, 11px);
+  letter-spacing: 1px;
+  color: #c4b9a6;
+  font-weight: 700;
+}
+
+.btn-lang {
+  background: linear-gradient(180deg, #1f1d29, #14121b);
+  color: #cfc6b2;
+  border-color: #4d445e;
+  padding: 3px 10px;
+  font-size: clamp(9px, 1.15vw, 11px);
+  letter-spacing: 1px;
+}
+
+.btn-lang:hover {
+  background: linear-gradient(180deg, #2e2a3d, #1d1a29);
+  border-color: #9e91b5;
+}
+
+.btn-lang-active {
+  background: linear-gradient(180deg, #3d2c0d, #241806);
+  color: #ffdf80;
+  border-color: #ffb000;
+  box-shadow: 0 0 8px rgba(255, 176, 0, 0.35);
+}
+
+.btn-lang-active:hover {
+  background: linear-gradient(180deg, #4d3710, #2e1d08);
+  border-color: #ffd35c;
 }

@@ -8,8 +8,32 @@ window.MilutinGame = (function () {
   };
 
   function createGame(callbacks) {
-    const tex = window.MilutinTextures.init();
+    const tex = window.MilutinTextures.init(
+      window.MilutinI18n ? window.MilutinI18n.getLanguage() : "sr"
+    );
     let state = null;
+
+    function t(key, params) {
+      if (window.MilutinI18n && typeof window.MilutinI18n.t === "function") {
+        let resolved = params;
+        if (params && params.levelId && !params.level && typeof window.MilutinI18n.getLevelMeta === "function") {
+          resolved = { ...params, level: window.MilutinI18n.getLevelMeta(params.levelId).name };
+        }
+        return window.MilutinI18n.t(key, resolved);
+      }
+      return key;
+    }
+
+    function quote(qId) {
+      if (window.MilutinI18n && typeof window.MilutinI18n.quote === "function") {
+        return window.MilutinI18n.quote(qId);
+      }
+      return qId;
+    }
+
+    function getLang() {
+      return window.MilutinI18n ? window.MilutinI18n.getLanguage() : "sr";
+    }
 
     function initState(levelId, carryOver) {
       const level = window.MilutinLevel.createLevel(levelId || 1);
@@ -147,9 +171,11 @@ window.MilutinGame = (function () {
         effects: [], // Explosionen, Blutspritzer, Leichen, Partikel
         bossDefeatedFlash: 0,
         messages: [],
+        milutinQuoteId: null,
         milutinLine: "",
         milutinLineTimer: 0,
         promptText: "",
+        promptKey: null,
         showMap: false,
         paused: false,
         gameOver: false,
@@ -164,25 +190,34 @@ window.MilutinGame = (function () {
 
       rebuildRenderSprites();
       rebuildDynamicLights();
-      const hintMsg = level.id === 2
-        ? `${level.name} — FINDE BLAUE & ROTE KEYCARD!`
-        : `${level.name} — GEGNER VOR DIR! [LMT / STRG] Schießen`;
-      addMessage(hintMsg, "#5ef2ff", 4.4);
-      sayMilutin(level.id === 2 ? "Bigger... and nastier!" : "It's time to kick ass and chew bubble gum!");
+      if (level.id === 2) {
+        addMsgKey("msg_lvl2_start", { levelId: level.id }, "#5ef2ff", 4.4);
+      } else {
+        addMsgKey("msg_lvl1_start", { levelId: level.id }, "#5ef2ff", 4.4);
+      }
+      sayMilutin(level.id === 2 ? "lvl2_start" : "lvl1_start");
       return state;
     }
 
     // ==================== HELFER: MELDUNGEN & MILUTIN-SPRÜCHE ====================
-    function addMessage(text, color, duration) {
-      state.messages.unshift({ text, color: color || "#f2e6c9", timer: duration || 3.0 });
+    function addMsgKey(key, params, color, duration) {
+      const text = t(key, params);
+      state.messages.unshift({ key, params: params || null, text, color: color || "#f2e6c9", timer: duration || 3.0 });
       if (state.messages.length > 4) state.messages.pop();
     }
 
-    function sayMilutin(line, speakAloud) {
+    function addMessage(text, color, duration) {
+      state.messages.unshift({ key: null, params: null, text, color: color || "#f2e6c9", timer: duration || 3.0 });
+      if (state.messages.length > 4) state.messages.pop();
+    }
+
+    function sayMilutin(quoteId, speakAloud) {
+      const line = quote(quoteId);
+      state.milutinQuoteId = quoteId;
       state.milutinLine = line;
       state.milutinLineTimer = 3.6;
       if (speakAloud !== false) {
-        window.MilutinAudio.speakMilutin(line);
+        window.MilutinAudio.speakMilutin(line, getLang(), quoteId);
       }
     }
 
@@ -307,14 +342,14 @@ window.MilutinGame = (function () {
       if (door.type === "blue" && !p.hasBlueKey) {
         if (byPlayer) {
           window.MilutinAudio.playLocked();
-          addMessage("VERRIEGELT — BLAUE KEYCARD BENÖTIGT!", "#4cc9ff", 2.5);
+          addMsgKey("msg_locked_blue", null, "#4cc9ff", 2.5);
         }
         return false;
       }
       if (door.type === "red" && !p.hasRedKey) {
         if (byPlayer) {
           window.MilutinAudio.playLocked();
-          addMessage("VERRIEGELT — ROTE KEYCARD BENÖTIGT!", "#ff4455", 2.5);
+          addMsgKey("msg_locked_red", null, "#ff4455", 2.5);
         }
         return false;
       }
@@ -325,17 +360,17 @@ window.MilutinGame = (function () {
         window.MilutinAudio.playDoor(getStereoPan(door.x + 0.5, door.y + 0.5));
 
         if (door.type === "blue" && byPlayer) {
-          addMessage("BLAUE TÜR GEÖFFNET!", "#4cc9ff", 2.5);
-          sayMilutin("Come get some!");
+          addMsgKey("msg_blue_door_opened", null, "#4cc9ff", 2.5);
+          sayMilutin("come_get_some");
         } else if (door.type === "red" && byPlayer) {
-          addMessage("ROTE TÜR GEÖFFNET — ZUTRITT ZUM REACTOR DOM!", "#ff4455", 3.2);
-          sayMilutin("Time to take out the trash!");
+          addMsgKey("msg_red_door_opened", null, "#ff4455", 3.2);
+          sayMilutin("take_out_trash");
         } else if (door.type === "secret" && byPlayer) {
           state.level.stats.secrets++;
-          addMessage(`GEHEIMNIS ENTDECKT! (${state.level.stats.secrets}/${state.level.stats.totalSecrets})`, "#ff55ff", 3.5);
+          addMsgKey("msg_secret_found", { count: state.level.stats.secrets, total: state.level.stats.totalSecrets }, "#ff55ff", 3.5);
           window.MilutinAudio.playKeycard();
           p.grinTimer = 2.2;
-          sayMilutin("Damn, I'm looking good!");
+          sayMilutin("looking_good");
         }
         return true;
       }
@@ -367,15 +402,15 @@ window.MilutinGame = (function () {
         const score = dist - dot * 0.8;
         if (score < bestScore) {
           bestScore = score;
-          let label = "[E] Tür öffnen";
+          let promptKey = "prompt_door_normal";
           if (d.type === "blue") {
-            label = p.hasBlueKey ? "[E] Blaue Tür öffnen" : "Blaue Keycard benötigt!";
+            promptKey = p.hasBlueKey ? "prompt_door_blue_open" : "prompt_door_blue_locked";
           } else if (d.type === "red") {
-            label = p.hasRedKey ? "[E] Rote Tür öffnen" : "Rote Keycard benötigt!";
+            promptKey = p.hasRedKey ? "prompt_door_red_open" : "prompt_door_red_locked";
           } else if (d.type === "secret") {
-            label = "[E] Wand untersuchen";
+            promptKey = "prompt_door_secret";
           }
-          best = { kind: "door", door: d, label };
+          best = { kind: "door", door: d, promptKey, label: t(promptKey) };
         }
       }
 
@@ -394,15 +429,15 @@ window.MilutinGame = (function () {
         const score = dist - dot * 0.9 - 0.3;
         if (score < bestScore) {
           bestScore = score;
-          let label = "[E] Benutzen";
-          if (o.type === "toilet") label = "[E] Toilette benutzen";
-          else if (o.type === "jukebox") label = "[E] Jukebox anwerfen";
-          else if (o.type === "console") label = o.active ? "[E] Konsole prüfen" : "[E] Schalter betätigen";
+          let promptKey = "prompt_use";
+          if (o.type === "toilet") promptKey = "prompt_toilet";
+          else if (o.type === "jukebox") promptKey = "prompt_jukebox";
+          else if (o.type === "console") promptKey = o.active ? "prompt_console_active" : "prompt_console_inactive";
           else if (o.type === "exit_terminal") {
             const bossLiving = state.enemies.some((e) => (e.type === "boss" || e.type === "overlord") && !e.dead);
-            label = bossLiving ? "[E] EXIT — GESPERRT (BOSS LEBT)" : "[E] EXIT — LEVEL BEENDEN";
+            promptKey = bossLiving ? "prompt_exit_locked" : "prompt_exit_ready";
           }
-          best = { kind: "object", obj: o, label };
+          best = { kind: "object", obj: o, promptKey, label: t(promptKey) };
         }
       }
 
@@ -429,22 +464,22 @@ window.MilutinGame = (function () {
           p.hp = Math.min(100, p.hp + 25);
           const healed = Math.round(p.hp - before);
           if (healed > 0) {
-            addMessage(`Toilette benutzt! +${healed} HEALTH`, "#4eff88", 3.0);
+            addMsgKey("msg_toilet_healed", { healed }, "#4eff88", 3.0);
           } else {
-            addMessage("Toilette benutzt! Fühlst dich großartig.", "#4eff88", 2.5);
+            addMsgKey("msg_toilet_great", null, "#4eff88", 2.5);
           }
           p.grinTimer = 1.8;
-          sayMilutin("Ahhh... much better!");
+          sayMilutin("much_better");
         } else {
-          sayMilutin("Ahhh... much better!");
+          sayMilutin("much_better");
         }
       } else if (o.type === "jukebox") {
         window.MilutinAudio.playJukebox();
         o.boostTimer = 3.2;
         p.grinTimer = 1.5;
-        addMessage("Milutin-Rock läuft! (+5 HP Stimmung)", "#ff77cc", 2.5);
+        addMsgKey("msg_jukebox", null, "#ff77cc", 2.5);
         p.hp = Math.min(100, p.hp + 5);
-        sayMilutin("Shake it, baby!");
+        sayMilutin("shake_it");
       } else if (o.type === "console") {
         window.MilutinAudio.playSwitch();
         if (!o.active) {
@@ -452,31 +487,29 @@ window.MilutinGame = (function () {
           if (o.id === "security_console") {
             state.level.alarmActive = false;
             p.armor = Math.min(100, p.armor + 15);
-            addMessage("ALARM DEAKTIVIERT! +15 ARMOR", "#4eff88", 3.5);
-            sayMilutin("Piece of cake!");
+            addMsgKey("msg_alarm_off", null, "#4eff88", 3.5);
+            sayMilutin("piece_of_cake");
           } else if (o.id === "depot_console") {
             p.hp = Math.min(100, p.hp + 25);
             p.armor = Math.min(100, p.armor + 20);
             p.ammoRockets = Math.min(25, p.ammoRockets + 4);
-            addMessage("DEPOT-TERMINAL AKTIVIERT! +25 HP, +20 ARMOR, +4 RAKETEN", "#4eff88", 3.8);
-            sayMilutin("Damn, I'm looking good!");
+            addMsgKey("msg_depot_terminal", null, "#4eff88", 3.8);
+            sayMilutin("looking_good");
           } else {
             p.hp = Math.min(100, p.hp + 15);
             p.ammoShells = Math.min(50, p.ammoShells + 8);
-            addMessage("GEHEIMES TERMINAL AKTIVIERT! +15 HP, +8 SHELLS", "#4eff88", 3.5);
-            sayMilutin("Groovy!");
+            addMsgKey("msg_secret_terminal", null, "#4eff88", 3.5);
+            sayMilutin("groovy");
           }
         } else {
-          addMessage("Terminal ist bereits aktiv.", "#b8c4d4", 2.0);
+          addMsgKey("msg_terminal_already_active", null, "#b8c4d4", 2.0);
         }
       } else if (o.type === "exit_terminal") {
         const activeBoss = state.enemies.find((e) => (e.type === "boss" || e.type === "overlord") && !e.dead);
         if (activeBoss) {
           window.MilutinAudio.playLocked();
-          const msg = activeBoss.type === "overlord"
-            ? "ZUGANG VERWEIGERT — BESIEGE DEN ALIEN OVERLORD!"
-            : "ZUGANG VERWEIGERT — BESIEGE ERST DEN OCTABRAIN!";
-          addMessage(msg, "#ff4444", 3.5);
+          const msgKey = activeBoss.type === "overlord" ? "msg_exit_denied_overlord" : "msg_exit_denied_octabrain";
+          addMsgKey(msgKey, null, "#ff4444", 3.5);
         } else {
           triggerLevelWin();
         }
@@ -489,7 +522,7 @@ window.MilutinGame = (function () {
       if (idx < 0 || idx > 2) return;
       if (!p.weaponsOwned[idx]) {
         window.MilutinAudio.playEmptyClick();
-        addMessage(idx === 1 ? "Shotgun noch nicht gefunden!" : "RPG noch nicht gefunden!", "#ff9966", 2.0);
+        addMsgKey(idx === 1 ? "msg_no_shotgun_yet" : "msg_no_rpg_yet", null, "#ff9966", 2.0);
         return;
       }
       if (p.weapon === idx) return;
@@ -518,7 +551,7 @@ window.MilutinGame = (function () {
         // Shotgun
         if (p.ammoShells <= 0) {
           window.MilutinAudio.playEmptyClick();
-          addMessage("KEINE SHOTGUN-MUNITION!", "#ff5555", 2.0);
+          addMsgKey("msg_no_shells", null, "#ff5555", 2.0);
           switchWeapon(0);
           return;
         }
@@ -537,7 +570,7 @@ window.MilutinGame = (function () {
         // RPG Raketenwerfer
         if (p.ammoRockets <= 0) {
           window.MilutinAudio.playEmptyClick();
-          addMessage("KEINE RAKETEN!", "#ff5555", 2.0);
+          addMsgKey("msg_no_rockets", null, "#ff5555", 2.0);
           switchWeapon(p.weaponsOwned[1] ? 1 : 0);
           return;
         }
@@ -590,7 +623,7 @@ window.MilutinGame = (function () {
             e.knockbackX += (dx / Math.max(0.01, dist)) * 4.5;
             e.knockbackY += (dy / Math.max(0.01, dist)) * 4.5;
             damageEnemy(e, 26, true);
-            addMessage("MIGHTY BOOT!", "#ffb000", 1.2);
+            addMsgKey("msg_mighty_boot", null, "#ffb000", 1.2);
             return;
           }
         }
@@ -941,7 +974,7 @@ window.MilutinGame = (function () {
         e.shieldCooldown = 8.5;
         window.MilutinAudio.playOverlordRoar(getStereoPan(e.x, e.y));
         window.MilutinAudio.playShieldUp(getStereoPan(e.x, e.y));
-        addMessage("ALIEN OVERLORD [PHASE 2]: SCHILD AKTIV & VERSTÄRKUNG!", "#00f0ff", 4.0);
+        addMsgKey("msg_overlord_phase2", null, "#00f0ff", 4.0);
         spawnBurst(e.x, e.y, "#00f0ff", 18);
         spawnBurst(e.x, e.y, "#cc44ff", 14);
         spawnSparkFlash(e.x, e.y, 0.5);
@@ -958,7 +991,7 @@ window.MilutinGame = (function () {
         e.chargeTimer = 0;
         e.attackCooldown = Math.min(e.attackCooldown, 0.5);
         window.MilutinAudio.playOverlordRoar(getStereoPan(e.x, e.y));
-        addMessage("ALIEN OVERLORD [KERN-KOLLAPS]!", "#ff5522", 3.8);
+        addMsgKey("msg_overlord_phase3", null, "#ff5522", 3.8);
         spawnBurst(e.x, e.y, "#ff4422", 20);
         spawnBurst(e.x, e.y, "#ffdd44", 14);
         spawnSparkFlash(e.x, e.y, 0.55);
@@ -1009,7 +1042,7 @@ window.MilutinGame = (function () {
         e.chargeTimer = 0;
         e.blinkCooldown = Math.min(e.blinkCooldown, 2.2);
         window.MilutinAudio.playBossRoar(getStereoPan(e.x, e.y));
-        addMessage("OCTABRAIN WÜTET! VORSICHT!", "#ff44aa", 3.0);
+        addMsgKey("msg_octabrain_rage", null, "#ff44aa", 3.0);
         spawnBurst(e.x, e.y, "#00f0ff", 16);
         spawnSparkFlash(e.x, e.y, 0.45);
         pShake(0.45);
@@ -1049,7 +1082,7 @@ window.MilutinGame = (function () {
         }
         state.strikes.length = 0;
         window.MilutinAudio.playOverlordDeath(getStereoPan(e.x, e.y));
-        addMessage("ALIEN OVERLORD: REAKTORKERN BRICHT ZUSAMMEN!", "#ffbb33", 2.8);
+        addMsgKey("msg_overlord_dying", null, "#ffbb33", 2.8);
         pShake(0.65);
         return;
       }
@@ -1065,9 +1098,9 @@ window.MilutinGame = (function () {
       if (e.type === "boss") {
         pShake(0.7);
         spawnExplosionVisual(e.x, e.y);
-        addMessage("OCTABRAIN BESIEGT! GEHE ZUM EXIT-TERMINAL!", "#4eff88", 5.0);
+        addMsgKey("msg_octabrain_defeated", null, "#4eff88", 5.0);
         state.player.grinTimer = 3.0;
-        sayMilutin("Blow it out your ass!");
+        sayMilutin("blow_it_out");
       } else {
         // Gelegentlich Munition droppen
         if (Math.random() < 0.4) {
@@ -1195,7 +1228,7 @@ window.MilutinGame = (function () {
         const dmg = Math.round(32 * (1 - (pd / 2.35) * 0.72));
         if (dmg > 2) {
           damagePlayerFn(dmg);
-          addMessage("VORSICHT — TOXISCHE SÄURE!", "#44ff77", 2.2);
+          addMsgKey("msg_toxic_acid", null, "#44ff77", 2.2);
         }
       }
 
@@ -1298,7 +1331,7 @@ window.MilutinGame = (function () {
       state.levelWon = true;
       state.player.grinTimer = 5.0;
       window.MilutinAudio.playLevelWin();
-      sayMilutin(state.level.id === 2 ? "Piece of cake! Hail to the king, baby!" : "Hail to the king, baby!");
+      sayMilutin(state.level.id === 2 ? "win_lvl2" : "hail_to_king");
       setTimeout(() => {
         if (callbacks.onLevelWin && state && state.levelWon) {
           const nextLevelId = state.level.id === 1 ? 2 : null;
@@ -1528,8 +1561,8 @@ window.MilutinGame = (function () {
             e.shieldCooldown = 4.5;
             window.MilutinAudio.playOverlordRoar(getStereoPan(e.x, e.y));
             pShake(0.55);
-            addMessage("ENDBOSS: DER ALIEN OVERLORD IST ERWACHT!", "#ff55ff", 4.2);
-            sayMilutin("Time to take out the trash!");
+            addMsgKey("msg_overlord_awake", null, "#ff55ff", 4.2);
+            sayMilutin("take_out_trash");
             spawnBurst(e.x, e.y, "#cc44ff", 18);
           } else {
             window.MilutinAudio.playEnemyAlert(e.type === "pigcop", getStereoPan(e.x, e.y));
@@ -1571,7 +1604,7 @@ window.MilutinGame = (function () {
             e.chargeTimer = 0;
             e.blinkCooldown = Math.min(e.blinkCooldown, 2.2);
             window.MilutinAudio.playBossRoar(getStereoPan(e.x, e.y));
-            addMessage("OCTABRAIN WÜTET! VORSICHT!", "#ff44aa", 3.0);
+            addMsgKey("msg_octabrain_rage", null, "#ff44aa", 3.0);
             spawnBurst(e.x, e.y, "#00f0ff", 16);
             spawnSparkFlash(e.x, e.y, 0.45);
             pShake(0.45);
@@ -1680,7 +1713,7 @@ window.MilutinGame = (function () {
             e.awakened = true;
             window.MilutinAudio.playOverlordRoar(getStereoPan(e.x, e.y));
             pShake(0.55);
-            addMessage("ENDBOSS: DER ALIEN OVERLORD IST ERWACHT!", "#ff55ff", 4.2);
+            addMsgKey("msg_overlord_awake", null, "#ff55ff", 4.2);
             spawnBurst(e.x, e.y, "#cc44ff", 16);
           }
 
@@ -2023,7 +2056,7 @@ window.MilutinGame = (function () {
             const dmg = Math.round(st.dmg * (1 - (pd / st.radius) * 0.45));
             if (dmg > 2) {
               damagePlayerFn(dmg);
-              addMessage("REAKTOR-NOVA GETROFFEN!", "#ff44aa", 1.6);
+              addMsgKey("msg_nova_hit", null, "#ff44aa", 1.6);
             }
           }
           // Nahe Fässer durch Nova-Druckwelle auslösen
@@ -2054,25 +2087,25 @@ window.MilutinGame = (function () {
         if (pk.type === "medkit") {
           if (p.hp < 100) {
             p.hp = Math.min(100, p.hp + (pk.amount || 25));
-            addMessage(`MEDKIT: +${pk.amount || 25} HEALTH`, "#4eff88", 2.2);
+            addMsgKey("msg_medkit", { amount: pk.amount || 25 }, "#4eff88", 2.2);
             picked = true;
           }
         } else if (pk.type === "armor") {
           if (p.armor < 100) {
             p.armor = Math.min(100, p.armor + (pk.amount || 50));
-            addMessage(`TAKTISCHE RÜSTUNG: +${pk.amount || 50} ARMOR`, "#4eff88", 2.2);
+            addMsgKey("msg_armor", { amount: pk.amount || 50 }, "#4eff88", 2.2);
             picked = true;
           }
         } else if (pk.type === "shells") {
           if (p.ammoShells < 50) {
             p.ammoShells = Math.min(50, p.ammoShells + (pk.amount || 10));
-            addMessage(`SHOTGUN-PATRONEN: +${pk.amount || 10}`, "#ffd866", 2.0);
+            addMsgKey("msg_shells", { amount: pk.amount || 10 }, "#ffd866", 2.0);
             picked = true;
           }
         } else if (pk.type === "rockets") {
           if (p.ammoRockets < 25) {
             p.ammoRockets = Math.min(25, p.ammoRockets + (pk.amount || 4));
-            addMessage(`RPG-RAKETEN: +${pk.amount || 4}`, "#ffd866", 2.0);
+            addMsgKey("msg_rockets", { amount: pk.amount || 4 }, "#ffd866", 2.0);
             picked = true;
           }
         } else if (pk.type === "shotgun") {
@@ -2081,12 +2114,12 @@ window.MilutinGame = (function () {
             p.weapon = 1;
             p.weaponSwitchAnim = 0.8;
             p.ammoShells = Math.min(50, p.ammoShells + 12);
-            addMessage("SHOTGUN GEFUNDEN! [Taste 2]", "#ffb000", 3.0);
-            sayMilutin("Come get some!");
+            addMsgKey("msg_shotgun_found", null, "#ffb000", 3.0);
+            sayMilutin("come_get_some");
             picked = true;
           } else if (p.ammoShells < 50) {
             p.ammoShells = Math.min(50, p.ammoShells + 10);
-            addMessage("+10 SHOTGUN-PATRONEN", "#ffd866", 2.0);
+            addMsgKey("msg_shells_bonus", { amount: 10 }, "#ffd866", 2.0);
             picked = true;
           }
         } else if (pk.type === "rpg") {
@@ -2095,27 +2128,27 @@ window.MilutinGame = (function () {
             p.weapon = 2;
             p.weaponSwitchAnim = 0.8;
             p.ammoRockets = Math.min(25, p.ammoRockets + 4);
-            addMessage("RPG-RAKETENWERFER GEFUNDEN! [Taste 3]", "#ff6622", 3.2);
-            sayMilutin("Blow it out your ass!");
+            addMsgKey("msg_rpg_found", null, "#ff6622", 3.2);
+            sayMilutin("blow_it_out");
             picked = true;
           } else if (p.ammoRockets < 25) {
             p.ammoRockets = Math.min(25, p.ammoRockets + 4);
-            addMessage("+4 RPG-RAKETEN", "#ffd866", 2.0);
+            addMsgKey("msg_rockets_bonus", { amount: 4 }, "#ffd866", 2.0);
             picked = true;
           }
         } else if (pk.type === "blue_keycard") {
           p.hasBlueKey = true;
           p.armor = Math.min(100, p.armor + 10);
           p.grinTimer = 2.5;
-          addMessage("BLAUE KEYCARD ERHALTEN! Öffnet die Blaue Tür.", "#00d4ff", 4.5);
-          sayMilutin("I've got the key, baby!");
+          addMsgKey("msg_blue_keycard", null, "#00d4ff", 4.5);
+          sayMilutin("got_the_key");
           picked = true;
         } else if (pk.type === "red_keycard") {
           p.hasRedKey = true;
           p.armor = Math.min(100, p.armor + 15);
           p.grinTimer = 2.5;
-          addMessage("ROTE KEYCARD ERHALTEN! Öffnet die Rote Tür zum Reactor Dom.", "#ff4455", 4.5);
-          sayMilutin("Come get some!");
+          addMsgKey("msg_red_keycard", null, "#ff4455", 4.5);
+          sayMilutin("come_get_some");
           picked = true;
         }
 
@@ -2886,8 +2919,8 @@ window.MilutinGame = (function () {
               }
             }
             state.player.grinTimer = 4.5;
-            addMessage("ENDBOSS BESIEGT! EXIT-TERMINAL FREIGESCHALTET!", "#4eff88", 6.0);
-            sayMilutin("Hail to the king, baby!");
+            addMsgKey("msg_overlord_defeated", null, "#4eff88", 6.0);
+            sayMilutin("hail_to_king");
           }
           continue;
         }
@@ -2957,8 +2990,8 @@ window.MilutinGame = (function () {
             e.shieldCooldown = 4.5;
             window.MilutinAudio.playOverlordRoar(getStereoPan(e.x, e.y));
             p.shake = Math.max(p.shake, 0.55);
-            addMessage("ENDBOSS: DER ALIEN OVERLORD IST ERWACHT!", "#ff55ff", 4.2);
-            sayMilutin("Time to take out the trash!");
+            addMsgKey("msg_overlord_awake", null, "#ff55ff", 4.2);
+            sayMilutin("take_out_trash");
             spawnBurst(e.x, e.y, "#cc44ff", 18);
           }
           if (e.alerted || e.awakened) alertedNear += 3;
@@ -2995,6 +3028,26 @@ window.MilutinGame = (function () {
       },
       addSystemMessage(text, color, duration) {
         if (state) addMessage(text, color, duration);
+      },
+      onLanguageChange() {
+        if (!state) return;
+        if (window.MilutinI18n && typeof window.MilutinI18n.getLevelMeta === "function") {
+          const locMeta = window.MilutinI18n.getLevelMeta(state.level.id);
+          state.level.title = locMeta.title;
+          state.level.name = locMeta.name;
+        }
+        for (let i = 0; i < state.messages.length; i++) {
+          const msg = state.messages[i];
+          if (msg.key) {
+            msg.text = t(msg.key, msg.params);
+          }
+        }
+        if (state.milutinQuoteId) {
+          state.milutinLine = quote(state.milutinQuoteId);
+        }
+        const interact = findInteractTarget();
+        state.promptKey = interact ? interact.promptKey : null;
+        state.promptText = interact ? interact.label : "";
       },
       cycleWeapon(dir) {
         if (!state) return;
