@@ -1,17 +1,17 @@
 // Spiellogik, Waffen, Gegner-KI, Interaktionen & Partikel
-window.DukeGame = (function () {
+window.SectorGame = (function () {
   const ENEMY_SPECS = {
-    trooper: { hp: 45, speed: 1.55, radius: 0.3, scale: 0.86, score: 100, isPig: false },
-    pigcop: { hp: 80, speed: 1.25, radius: 0.34, scale: 0.92, score: 200, isPig: true },
-    boss: { hp: 200, speed: 1.05, radius: 0.42, scale: 1.05, score: 1000, isPig: false }
+    trooper: { hp: 45, speed: 1.65, radius: 0.3, scale: 0.86, score: 100, isPig: false },
+    pigcop: { hp: 85, speed: 1.42, radius: 0.34, scale: 0.92, score: 200, isPig: true },
+    boss: { hp: 240, speed: 1.18, radius: 0.42, scale: 1.05, score: 1000, isPig: false }
   };
 
   function createGame(callbacks) {
-    const tex = window.DukeTextures.init();
+    const tex = window.SectorTextures.init();
     let state = null;
 
-    function initState() {
-      const level = window.DukeLevel.createLevel();
+    function initState(levelId, carryOver) {
+      const level = window.SectorLevel.createLevel(levelId || 1);
 
       const player = {
         x: level.playerStart.x,
@@ -25,18 +25,19 @@ window.DukeGame = (function () {
         bobY: 0,
         walkBob: 0,
         hp: 100,
-        armor: 25,
+        armor: carryOver ? Math.max(50, Math.min(100, (carryOver.armor || 25) + 25)) : 25,
         dead: false,
         hasBlueKey: false,
-        weaponsOwned: [true, false, false],
-        weapon: 0, // 0=Pistol, 1=Shotgun, 2=RPG
-        ammoShells: 0,
-        ammoRockets: 0,
+        hasRedKey: false,
+        weaponsOwned: carryOver ? [true, true, !!carryOver.hasRpg] : [true, false, false],
+        weapon: carryOver ? (carryOver.hasRpg && (carryOver.ammoRockets || 0) >= 3 ? 2 : 1) : 0,
+        ammoShells: carryOver ? Math.max(18, Math.min(50, (carryOver.ammoShells || 0) + 14)) : 0,
+        ammoRockets: carryOver ? Math.max(carryOver.hasRpg ? 6 : 0, Math.min(25, (carryOver.ammoRockets || 0) + 4)) : 0,
         fireCooldown: 0,
         muzzleFlash: 0,
         weaponRecoil: 0,
         shotgunPump: 0,
-        weaponSwitchAnim: 0,
+        weaponSwitchAnim: carryOver ? 0.5 : 0,
         switchDir: 0,
         bootTimer: 0,
         hurtFlash: 0,
@@ -53,18 +54,19 @@ window.DukeGame = (function () {
 
       const enemies = level.enemies.map((e, idx) => {
         const spec = ENEMY_SPECS[e.type];
+        const maxHp = e.hp || spec.hp;
         return {
           id: idx + 1,
           type: e.type,
           x: e.x,
           y: e.y,
           radius: spec.radius,
-          scale: spec.scale,
-          hp: spec.hp,
-          maxHp: spec.hp,
+          scale: e.scale || spec.scale,
+          hp: maxHp,
+          maxHp,
           speed: spec.speed,
           dead: false,
-          state: "idle", // idle | chase | attack | pain
+          state: "idle", // idle | chase | strafe | windup | charge | attack | pain
           alerted: false,
           wakeDelay: idx === 0 ? 0.8 : 0,
           attackCooldown: 0.8 + Math.random() * 0.7,
@@ -75,6 +77,23 @@ window.DukeGame = (function () {
           flashWhite: false,
           deathTimer: 0,
           attackFlash: 0,
+          chargeFlash: 0,
+          windupTimer: 0,
+          chargeTimer: 0,
+          attackPattern: idx % 2,
+          burstLeft: 0,
+          burstTimer: 0,
+          strafeDir: idx % 2 === 0 ? 1 : -1,
+          strafeTimer: 0.8 + Math.random() * 1.1,
+          orbitDir: idx % 2 === 0 ? 1 : -1,
+          lastSeenX: e.x,
+          lastSeenY: e.y,
+          enraged: false,
+          blinkCooldown: 7.5,
+          blinkFlash: 0,
+          dodgeTimer: 0,
+          dodgeDirX: 0,
+          dodgeDirY: 0,
           knockbackX: 0,
           knockbackY: 0,
           z: e.type === "boss" ? 0.25 : 0
@@ -83,10 +102,11 @@ window.DukeGame = (function () {
 
       const objects = level.objects.map((o) => ({
         ...o,
-        radius: o.type === "barrel" || o.type === "crate" ? 0.3 : 0.28,
+        radius: o.type === "generator" ? 0.36 : (o.type === "barrel" || o.type === "toxic_barrel" || o.type === "crate") ? 0.3 : 0.28,
         dead: false,
         bobPhase: Math.random() * Math.PI * 2,
         animTimer: 0,
+        sparkTimer: 0.3 + Math.random() * 0.9,
         z: 0
       }));
 
@@ -113,8 +133,8 @@ window.DukeGame = (function () {
         projectiles: [],
         effects: [], // Explosionen, Blutspritzer, Leichen, Partikel
         messages: [],
-        dukeLine: "",
-        dukeLineTimer: 0,
+        sectorLine: "",
+        sectorLineTimer: 0,
         promptText: "",
         showMap: false,
         paused: false,
@@ -122,27 +142,33 @@ window.DukeGame = (function () {
         levelWon: false,
         renderSprites: [],
         renderParticles: [],
-        dynamicLights: []
+        dynamicLights: [],
+        flowDist: new Int16Array(level.mapW * level.mapH),
+        flowTimer: 0,
+        flowPlayerCell: -1
       };
 
       rebuildRenderSprites();
       rebuildDynamicLights();
-      addMessage("GEGNER VOR DIR! [LMT / STRG] Schießen, [E] Benutzen", "#5ef2ff", 4.2);
-      sayDuke("It's time to kick ass and chew bubble gum!");
+      const hintMsg = level.id === 2
+        ? `${level.name} — FINDE BLAUE & ROTE KEYCARD!`
+        : `${level.name} — GEGNER VOR DIR! [LMT / STRG] Schießen`;
+      addMessage(hintMsg, "#5ef2ff", 4.4);
+      saySector(level.id === 2 ? "Bigger... and nastier!" : "It's time to kick ass and chew bubble gum!");
       return state;
     }
 
-    // ==================== HELFER: MELDUNGEN & DUKE-SPRÜCHE ====================
+    // ==================== HELFER: MELDUNGEN & SECTOR-SPRÜCHE ====================
     function addMessage(text, color, duration) {
       state.messages.unshift({ text, color: color || "#f2e6c9", timer: duration || 3.0 });
       if (state.messages.length > 4) state.messages.pop();
     }
 
-    function sayDuke(line, speakAloud) {
-      state.dukeLine = line;
-      state.dukeLineTimer = 3.6;
+    function saySector(line, speakAloud) {
+      state.sectorLine = line;
+      state.sectorLineTimer = 3.6;
       if (speakAloud !== false) {
-        window.DukeAudio.speakDuke(line);
+        window.SectorAudio.speakSector(line);
       }
     }
 
@@ -152,7 +178,7 @@ window.DukeGame = (function () {
       if (cx < 0 || cy < 0 || cx >= lv.mapW || cy >= lv.mapH) return true;
       const cell = lv.grid[cy][cx];
       if (cell === 0) return false;
-      if (cell === 8 || cell === 9 || cell === 10) {
+      if (cell === 8 || cell === 9 || cell === 10 || cell === 16) {
         for (let i = 0; i < lv.doors.length; i++) {
           const d = lv.doors[i];
           if (d.x === cx && d.y === cy) {
@@ -266,8 +292,15 @@ window.DukeGame = (function () {
       const p = state.player;
       if (door.type === "blue" && !p.hasBlueKey) {
         if (byPlayer) {
-          window.DukeAudio.playLocked();
+          window.SectorAudio.playLocked();
           addMessage("VERRIEGELT — BLAUE KEYCARD BENÖTIGT!", "#4cc9ff", 2.5);
+        }
+        return false;
+      }
+      if (door.type === "red" && !p.hasRedKey) {
+        if (byPlayer) {
+          window.SectorAudio.playLocked();
+          addMessage("VERRIEGELT — ROTE KEYCARD BENÖTIGT!", "#ff4455", 2.5);
         }
         return false;
       }
@@ -275,17 +308,20 @@ window.DukeGame = (function () {
       if (door.state === "closed" || door.state === "closing") {
         door.state = "opening";
         door.timer = 0;
-        window.DukeAudio.playDoor();
+        window.SectorAudio.playDoor(getStereoPan(door.x + 0.5, door.y + 0.5));
 
         if (door.type === "blue" && byPlayer) {
           addMessage("BLAUE TÜR GEÖFFNET!", "#4cc9ff", 2.5);
-          sayDuke("Come get some!");
+          saySector("Come get some!");
+        } else if (door.type === "red" && byPlayer) {
+          addMessage("ROTE TÜR GEÖFFNET — ZUTRITT ZUM REACTOR DOM!", "#ff4455", 3.2);
+          saySector("Time to take out the trash!");
         } else if (door.type === "secret" && byPlayer) {
           state.level.stats.secrets++;
-          addMessage("GEHEIMNIS ENTDECKT! (+1 SECRET)", "#ff55ff", 3.5);
-          window.DukeAudio.playKeycard();
+          addMessage(`GEHEIMNIS ENTDECKT! (${state.level.stats.secrets}/${state.level.stats.totalSecrets})`, "#ff55ff", 3.5);
+          window.SectorAudio.playKeycard();
           p.grinTimer = 2.2;
-          sayDuke("Damn, I'm looking good!");
+          saySector("Damn, I'm looking good!");
         }
         return true;
       }
@@ -320,6 +356,8 @@ window.DukeGame = (function () {
           let label = "[E] Tür öffnen";
           if (d.type === "blue") {
             label = p.hasBlueKey ? "[E] Blaue Tür öffnen" : "Blaue Keycard benötigt!";
+          } else if (d.type === "red") {
+            label = p.hasRedKey ? "[E] Rote Tür öffnen" : "Rote Keycard benötigt!";
           } else if (d.type === "secret") {
             label = "[E] Wand untersuchen";
           }
@@ -366,7 +404,7 @@ window.DukeGame = (function () {
 
       const o = target.obj;
       if (o.type === "toilet") {
-        window.DukeAudio.playToilet();
+        window.SectorAudio.playToilet();
         o.flashTimer = 0.9;
         if (!o.used) {
           o.used = true;
@@ -379,31 +417,37 @@ window.DukeGame = (function () {
             addMessage("Toilette benutzt! Fühlst dich großartig.", "#4eff88", 2.5);
           }
           p.grinTimer = 1.8;
-          sayDuke("Ahhh... much better!");
+          saySector("Ahhh... much better!");
         } else {
-          sayDuke("Ahhh... much better!");
+          saySector("Ahhh... much better!");
         }
       } else if (o.type === "jukebox") {
-        window.DukeAudio.playJukebox();
+        window.SectorAudio.playJukebox();
         o.boostTimer = 3.2;
         p.grinTimer = 1.5;
-        addMessage("Duke-Rock läuft! (+5 HP Stimmung)", "#ff77cc", 2.5);
+        addMessage("Sector-Rock läuft! (+5 HP Stimmung)", "#ff77cc", 2.5);
         p.hp = Math.min(100, p.hp + 5);
-        sayDuke("Shake it, baby!");
+        saySector("Shake it, baby!");
       } else if (o.type === "console") {
-        window.DukeAudio.playSwitch();
+        window.SectorAudio.playSwitch();
         if (!o.active) {
           o.active = true;
           if (o.id === "security_console") {
             state.level.alarmActive = false;
             p.armor = Math.min(100, p.armor + 15);
             addMessage("ALARM DEAKTIVIERT! +15 ARMOR", "#4eff88", 3.5);
-            sayDuke("Piece of cake!");
+            saySector("Piece of cake!");
+          } else if (o.id === "depot_console") {
+            p.hp = Math.min(100, p.hp + 25);
+            p.armor = Math.min(100, p.armor + 20);
+            p.ammoRockets = Math.min(25, p.ammoRockets + 4);
+            addMessage("DEPOT-TERMINAL AKTIVIERT! +25 HP, +20 ARMOR, +4 RAKETEN", "#4eff88", 3.8);
+            saySector("Damn, I'm looking good!");
           } else {
             p.hp = Math.min(100, p.hp + 15);
             p.ammoShells = Math.min(50, p.ammoShells + 8);
             addMessage("GEHEIMES TERMINAL AKTIVIERT! +15 HP, +8 SHELLS", "#4eff88", 3.5);
-            sayDuke("Groovy!");
+            saySector("Groovy!");
           }
         } else {
           addMessage("Terminal ist bereits aktiv.", "#b8c4d4", 2.0);
@@ -411,7 +455,7 @@ window.DukeGame = (function () {
       } else if (o.type === "exit_terminal") {
         const bossAlive = state.enemies.some((e) => e.type === "boss" && !e.dead);
         if (bossAlive) {
-          window.DukeAudio.playLocked();
+          window.SectorAudio.playLocked();
           addMessage("ZUGANG VERWEIGERT — BESIEGE ERST DEN OCTABRAIN!", "#ff4444", 3.5);
         } else {
           triggerLevelWin();
@@ -424,7 +468,7 @@ window.DukeGame = (function () {
       const p = state.player;
       if (idx < 0 || idx > 2) return;
       if (!p.weaponsOwned[idx]) {
-        window.DukeAudio.playEmptyClick();
+        window.SectorAudio.playEmptyClick();
         addMessage(idx === 1 ? "Shotgun noch nicht gefunden!" : "RPG noch nicht gefunden!", "#ff9966", 2.0);
         return;
       }
@@ -433,7 +477,7 @@ window.DukeGame = (function () {
       p.weaponSwitchAnim = 1.0;
       p.fireCooldown = Math.max(p.fireCooldown, 0.22);
       p.shotgunPump = 0;
-      window.DukeAudio.playEmptyClick();
+      window.SectorAudio.playEmptyClick();
     }
 
     function tryFire() {
@@ -446,13 +490,14 @@ window.DukeGame = (function () {
         p.muzzleFlash = 0.12;
         p.weaponRecoil = 1.0;
         p.fireFaceTimer = 0.25;
-        window.DukeAudio.playPistol();
+        window.SectorAudio.playPistol();
+        spawnShellCasing(false);
         performHitscanShot(p.dir, 0.015, 1, 24, 14.0);
         alertEnemiesInRange(8.0);
       } else if (p.weapon === 1) {
         // Shotgun
         if (p.ammoShells <= 0) {
-          window.DukeAudio.playEmptyClick();
+          window.SectorAudio.playEmptyClick();
           addMessage("KEINE SHOTGUN-MUNITION!", "#ff5555", 2.0);
           switchWeapon(0);
           return;
@@ -464,13 +509,14 @@ window.DukeGame = (function () {
         p.shotgunPump = 0.42;
         p.shake = Math.max(p.shake, 0.35);
         p.fireFaceTimer = 0.45;
-        window.DukeAudio.playShotgun();
+        window.SectorAudio.playShotgun();
+        spawnShellCasing(true);
         performHitscanShot(p.dir, 0.13, 7, 16, 10.0);
         alertEnemiesInRange(11.0);
       } else if (p.weapon === 2) {
         // RPG Raketenwerfer
         if (p.ammoRockets <= 0) {
-          window.DukeAudio.playEmptyClick();
+          window.SectorAudio.playEmptyClick();
           addMessage("KEINE RAKETEN!", "#ff5555", 2.0);
           switchWeapon(p.weaponsOwned[1] ? 1 : 0);
           return;
@@ -481,7 +527,7 @@ window.DukeGame = (function () {
         p.weaponRecoil = 1.5;
         p.shake = Math.max(p.shake, 0.55);
         p.fireFaceTimer = 0.4;
-        window.DukeAudio.playRPG();
+        window.SectorAudio.playRPG();
         spawnPlayerRocket();
         alertEnemiesInRange(13.0);
       }
@@ -492,15 +538,15 @@ window.DukeGame = (function () {
       if (p.dead || p.bootTimer > 0 || p.fireCooldown > 0.15) return;
       p.bootTimer = 0.28;
       p.weaponRecoil = 0.5;
-      window.DukeAudio.playBoot();
+      window.SectorAudio.playBoot();
 
       const fx = Math.cos(p.dir);
       const fy = Math.sin(p.dir);
 
-      // Kisten in Reichweite zertreten
+      // Kisten & Fässer in Reichweite zertreten
       for (let i = 0; i < state.objects.length; i++) {
         const o = state.objects[i];
-        if (o.dead || (o.type !== "crate" && o.type !== "barrel")) continue;
+        if (o.dead || (o.type !== "crate" && o.type !== "barrel" && o.type !== "toxic_barrel")) continue;
         const dx = o.x - p.x;
         const dy = o.y - p.y;
         const dist = Math.hypot(dx, dy);
@@ -523,7 +569,7 @@ window.DukeGame = (function () {
           if (hasLineOfSight(p.x, p.y, e.x, e.y)) {
             e.knockbackX += (dx / Math.max(0.01, dist)) * 4.5;
             e.knockbackY += (dy / Math.max(0.01, dist)) * 4.5;
-            damageEnemy(e, 26);
+            damageEnemy(e, 26, true);
             addMessage("MIGHTY BOOT!", "#ffb000", 1.2);
             return;
           }
@@ -566,10 +612,10 @@ window.DukeGame = (function () {
           }
         }
 
-        // Zerstörbare Objekte (Fässer & Kisten) entlang des Strahls prüfen
+        // Zerstörbare Objekte (Fässer, Toxic-Fässer & Kisten) entlang des Strahls prüfen
         for (let i = 0; i < state.objects.length; i++) {
           const o = state.objects[i];
-          if (o.dead || (o.type !== "barrel" && o.type !== "crate")) continue;
+          if (o.dead || (o.type !== "barrel" && o.type !== "toxic_barrel" && o.type !== "crate")) continue;
           const vx = o.x - p.x;
           const vy = o.y - p.y;
           const proj = vx * rdx + vy * rdy;
@@ -583,7 +629,7 @@ window.DukeGame = (function () {
           }
         }
 
-        // Einschussloch an der Wand hinterlassen, wenn frei auf die Wand geschossen
+        // Einschussloch & Funkenblitz an der Wand hinterlassen, wenn frei auf die Wand geschossen
         if (!hitSomething && wallHit.hit && k < 2) {
           const bx = wallHit.x - rdx * 0.14;
           const by = wallHit.y - rdy * 0.14;
@@ -592,19 +638,44 @@ window.DukeGame = (function () {
             x: bx,
             y: by,
             z: 0.42 + (Math.random() - 0.5) * 0.14,
-            scale: 0.22,
-            life: 8.0,
-            maxLife: 8.0
+            scale: 0.24,
+            life: 12.0,
+            maxLife: 12.0
           });
+          if (k === 0) {
+            spawnSparkFlash(bx, by, 0.22);
+            spawnBurst(bx, by, "#ffcc55", 4);
+            if (state.level.time - lastWallHitSfxTime > 0.08) {
+              lastWallHitSfxTime = state.level.time;
+              window.SectorAudio.playWallHit(getStereoPan(bx, by));
+            }
+          }
         }
       }
 
       enemyHits.forEach((dmg, e) => {
-        damageEnemy(e, dmg);
+        damageEnemy(e, dmg, pellets > 1);
       });
       objHits.forEach((dmg, o) => {
         damageObject(o, dmg);
       });
+    }
+
+    function alertNearbyEnemies(caller, radius) {
+      const r = radius || 6.5;
+      const enemies = state.enemies;
+      for (let i = 0; i < enemies.length; i++) {
+        const other = enemies[i];
+        if (other === caller || other.dead || other.alerted) continue;
+        const d = Math.hypot(other.x - caller.x, other.y - caller.y);
+        if (d <= r && hasLineOfSight(caller.x, caller.y, other.x, other.y)) {
+          other.alerted = true;
+          other.state = "chase";
+          other.lastSeenX = state.player.x;
+          other.lastSeenY = state.player.y;
+          other.attackCooldown = Math.max(other.attackCooldown, 0.45 + Math.random() * 0.5);
+        }
+      }
     }
 
     function alertEnemiesInRange(range) {
@@ -616,27 +687,178 @@ window.DukeGame = (function () {
         if (d <= range && hasLineOfSight(e.x, e.y, p.x, p.y)) {
           e.alerted = true;
           e.state = "chase";
+          e.lastSeenX = p.x;
+          e.lastSeenY = p.y;
+          alertNearbyEnemies(e, 5.5);
         }
       }
     }
 
-    function damageEnemy(e, dmg) {
+    // Schneller BFS-Flow-Field-Wegfinder vom Spieler aus (Grid-basiert, <0.05 ms!)
+    const bfsQueue = new Int16Array(2048);
+
+    function updatePlayerFlowField(dt) {
+      const lv = state.level;
+      const p = state.player;
+      const mapW = lv.mapW;
+      const mapH = lv.mapH;
+      const pcx = Math.max(0, Math.min(mapW - 1, Math.floor(p.x)));
+      const pcy = Math.max(0, Math.min(mapH - 1, Math.floor(p.y)));
+      const pCell = pcy * mapW + pcx;
+
+      state.flowTimer -= dt;
+      if (state.flowTimer > 0 && pCell === state.flowPlayerCell) return;
+      state.flowTimer = 0.34;
+      state.flowPlayerCell = pCell;
+
+      const flow = state.flowDist;
+      flow.fill(32000);
+
+      let head = 0;
+      let tail = 0;
+      flow[pCell] = 0;
+      bfsQueue[tail++] = pCell;
+
+      const grid = lv.grid;
+
+      while (head < tail) {
+        const cur = bfsQueue[head++];
+        const cx = cur % mapW;
+        const cy = (cur / mapW) | 0;
+        const curD = flow[cur];
+
+        for (let dir = 0; dir < 4; dir++) {
+          const nx = cx + (dir === 0 ? 1 : dir === 1 ? -1 : 0);
+          const ny = cy + (dir === 2 ? 1 : dir === 3 ? -1 : 0);
+          if (nx < 0 || ny < 0 || nx >= mapW || ny >= mapH) continue;
+          const nIdx = ny * mapW + nx;
+          const cell = grid[ny][nx];
+
+          let stepCost = 0;
+          if (cell === 0) {
+            stepCost = 1;
+          } else if (cell === 8) {
+            stepCost = 3;
+          } else {
+            continue;
+          }
+
+          const nd = curD + stepCost;
+          if (nd < flow[nIdx] && nd < 120) {
+            flow[nIdx] = nd;
+            if (tail < bfsQueue.length) bfsQueue[tail++] = nIdx;
+          }
+        }
+      }
+    }
+
+    function getFlowSteerTarget(e) {
+      const lv = state.level;
+      const mapW = lv.mapW;
+      const mapH = lv.mapH;
+      const grid = lv.grid;
+      const flow = state.flowDist;
+      const cx = Math.max(0, Math.min(mapW - 1, Math.floor(e.x)));
+      const cy = Math.max(0, Math.min(mapH - 1, Math.floor(e.y)));
+      const curD = flow[cy * mapW + cx];
+
+      let bestX = null;
+      let bestY = null;
+      let bestD = curD;
+      let doorToOpen = null;
+      let bestDoorD = curD + 5;
+
+      for (let dir = 0; dir < 4; dir++) {
+        const nx = cx + (dir === 0 ? 1 : dir === 1 ? -1 : 0);
+        const ny = cy + (dir === 2 ? 1 : dir === 3 ? -1 : 0);
+        if (nx < 0 || ny < 0 || nx >= mapW || ny >= mapH) continue;
+        const nIdx = ny * mapW + nx;
+        const nd = flow[nIdx];
+        if (nd >= 32000) continue;
+        const cell = grid[ny][nx];
+
+        if (cell === 8) {
+          for (let i = 0; i < lv.doors.length; i++) {
+            const d = lv.doors[i];
+            if (d.x === nx && d.y === ny && d.type === "normal" && d.open < 0.78) {
+              if (nd < bestDoorD) {
+                bestDoorD = nd;
+                doorToOpen = d;
+              }
+            }
+          }
+        }
+        if (nd < bestD) {
+          bestD = nd;
+          bestX = nx + 0.5;
+          bestY = ny + 0.5;
+        }
+      }
+
+      if (doorToOpen && (bestX === null || bestDoorD <= bestD + 2)) {
+        openDoor(doorToOpen, false);
+        return { x: doorToOpen.x + 0.5, y: doorToOpen.y + 0.5 };
+      }
+
+      if (bestX !== null) return { x: bestX, y: bestY };
+      return null;
+    }
+
+    // Stereo-Positionierung einer Weltposition relativ zum Spieler (-0.85 .. +0.85)
+    function getStereoPan(wx, wy) {
+      if (!state) return 0;
+      const p = state.player;
+      const dx = wx - p.x;
+      const dy = wy - p.y;
+      const rightX = -Math.sin(p.dir);
+      const rightY = Math.cos(p.dir);
+      const dist = Math.max(0.5, Math.hypot(dx, dy));
+      const side = (dx * rightX + dy * rightY) / dist;
+      return Math.max(-0.85, Math.min(0.85, side * Math.min(1, dist * 0.25)));
+    }
+
+    let lastWallHitSfxTime = -1;
+
+    function damageEnemy(e, dmg, isHeavyHit) {
       if (e.dead) return;
+      const wasAlerted = e.alerted;
       e.hp -= dmg;
       e.alerted = true;
-      e.flashWhite = true;
-      e.painTimer = 0.16;
+      e.lastSeenX = state.player.x;
+      e.lastSeenY = state.player.y;
       e.hitBarTimer = 2.6;
-      e.state = "pain";
+      e.burstLeft = 0;
+
+      const triggerPain = isHeavyHit || dmg >= 22 || Math.random() < 0.35;
+      if (triggerPain) {
+        e.flashWhite = true;
+        e.painTimer = e.type === "boss" ? 0.1 : 0.15;
+        e.state = "pain";
+      }
       state.player.hitMarkerTimer = 0.22;
 
-      // Blut-Partikel
-      spawnBurst(e.x, e.y, "#c91422", 6);
+      if (!wasAlerted) alertNearbyEnemies(e, 6.5);
+
+      if (e.type === "boss" && !e.enraged && e.hp > 0 && e.hp <= e.maxHp * 0.5) {
+        e.enraged = true;
+        e.state = "chase";
+        e.chargeTimer = 0;
+        e.blinkCooldown = Math.min(e.blinkCooldown, 2.2);
+        window.SectorAudio.playBossRoar(getStereoPan(e.x, e.y));
+        addMessage("OCTABRAIN WÜTET! VORSICHT!", "#ff44aa", 3.0);
+        spawnBurst(e.x, e.y, "#00f0ff", 16);
+        spawnSparkFlash(e.x, e.y, 0.45);
+        pShake(0.45);
+      }
+
+      // Treffer-Funken & Blut-Partikel
+      spawnSparkFlash(e.x, e.y, 0.2);
+      spawnBurst(e.x, e.y, "#c91422", 7);
 
       if (e.hp <= 0) {
         killEnemy(e);
       } else {
-        window.DukeAudio.playEnemyHit();
+        window.SectorAudio.playEnemyHit(getStereoPan(e.x, e.y));
       }
     }
 
@@ -645,7 +867,7 @@ window.DukeGame = (function () {
       e.hp = 0;
       e.deathTimer = 0.8;
       state.level.stats.kills++;
-      window.DukeAudio.playEnemyDie(e.type === "pigcop");
+      window.SectorAudio.playEnemyDie(e.type === "pigcop", getStereoPan(e.x, e.y));
       spawnBurst(e.x, e.y, "#a80f1c", 10);
       spawnGroundDecal(e.x, e.y, "blood_splat");
 
@@ -654,7 +876,7 @@ window.DukeGame = (function () {
         spawnExplosionVisual(e.x, e.y);
         addMessage("OCTABRAIN BESIEGT! GEHE ZUM EXIT-TERMINAL!", "#4eff88", 5.0);
         state.player.grinTimer = 3.0;
-        sayDuke("Blow it out your ass!");
+        saySector("Blow it out your ass!");
       } else {
         // Gelegentlich Munition droppen
         if (Math.random() < 0.4) {
@@ -674,10 +896,13 @@ window.DukeGame = (function () {
     function damageObject(o, dmg) {
       if (o.dead) return;
       o.hp -= dmg;
-      spawnBurst(o.x, o.y, o.type === "barrel" ? "#ffaa00" : "#a86b35", 4);
+      spawnSparkFlash(o.x, o.y, 0.22);
+      spawnBurst(o.x, o.y, o.type === "toxic_barrel" ? "#44ff77" : o.type === "barrel" ? "#ffaa00" : "#a86b35", 5);
       if (o.hp <= 0) {
         if (o.type === "barrel") {
           explodeBarrel(o);
+        } else if (o.type === "toxic_barrel") {
+          explodeToxicBarrel(o);
         } else if (o.type === "crate") {
           breakCrate(o);
         }
@@ -687,7 +912,7 @@ window.DukeGame = (function () {
     function breakCrate(o) {
       o.dead = true;
       spawnBurst(o.x, o.y, "#9e6432", 8);
-      window.DukeAudio.playBoot();
+      window.SectorAudio.playBoot();
       spawnGroundDecal(o.x, o.y, "crate_broken", 30);
       if (o.drop && o.drop !== "none") {
         state.pickups.push({
@@ -722,8 +947,10 @@ window.DukeGame = (function () {
       });
     }
 
-    function spawnEnemyProjectile(e, angle, isOcta) {
-      const speed = isOcta ? 5.2 : 4.2;
+    function spawnEnemyProjectile(e, angle, isOcta, speedMult, silent) {
+      const baseSpd = isOcta ? 5.0 : e.type === "pigcop" ? 5.4 : 4.4;
+      const speed = baseSpd * (speedMult || 1.0);
+      const isPellet = e.type === "pigcop" && !isOcta;
       state.projectiles.push({
         owner: "enemy",
         type: isOcta ? "octaball" : "plasma_ball",
@@ -731,12 +958,20 @@ window.DukeGame = (function () {
         y: e.y + Math.sin(angle) * 0.4,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        z: isOcta ? 0.34 : 0.28,
-        scale: isOcta ? 0.22 : 0.16,
-        dmg: isOcta ? 20 : 13,
+        z: isOcta ? 0.34 : isPellet ? 0.3 : 0.28,
+        scale: isOcta ? 0.22 : isPellet ? 0.11 : 0.16,
+        dmg: isOcta ? 18 : isPellet ? 7 : 12,
         life: 4.0
       });
-      window.DukeAudio.playPlasma();
+      if (!silent) {
+        if (isOcta) {
+          window.SectorAudio.playOctaball(getStereoPan(e.x, e.y));
+        } else if (isPellet) {
+          window.SectorAudio.playShotgun(getStereoPan(e.x, e.y));
+        } else {
+          window.SectorAudio.playPlasma(getStereoPan(e.x, e.y));
+        }
+      }
     }
 
     function explodeBarrel(barrel) {
@@ -748,8 +983,54 @@ window.DukeGame = (function () {
       spawnGroundDecal(barrel.x, barrel.y, "scorch", 60);
     }
 
+    function explodeToxicBarrel(barrel) {
+      barrel.dead = true;
+      const ex = barrel.x, ey = barrel.y;
+      window.SectorAudio.playToxicExplode(getStereoPan(ex, ey));
+      spawnExplosionVisual(ex, ey, true);
+      spawnBurst(ex, ey, "#38ff77", 14);
+      spawnBurst(ex, ey, "#a8ff44", 10);
+      spawnBurst(ex, ey, "#11aa44", 8);
+      spawnGroundDecal(ex, ey, "toxic_splat", 60);
+
+      const p = state.player;
+      const pd = Math.hypot(p.x - ex, p.y - ey);
+      if (pd < 3.0) {
+        p.shake = Math.max(p.shake, Math.max(0.25, 1.0 - pd / 3.0));
+      }
+      if (!p.dead && pd < 2.35) {
+        const dmg = Math.round(32 * (1 - (pd / 2.35) * 0.72));
+        if (dmg > 2) {
+          damagePlayerFn(dmg);
+          addMessage("VORSICHT — TOXISCHE SÄURE!", "#44ff77", 2.2);
+        }
+      }
+
+      // Gegner im Säure-Radius stark verätzen!
+      for (let i = 0; i < state.enemies.length; i++) {
+        const e = state.enemies[i];
+        if (e.dead) continue;
+        const d = Math.hypot(e.x - ex, e.y - ey);
+        if (d < 3.3 && hasLineOfSight(ex, ey, e.x, e.y)) {
+          const dmg = Math.round(115 * (1 - (d / 3.3) * 0.72));
+          if (dmg > 4) damageEnemy(e, dmg, true);
+        }
+      }
+
+      // Kettenreaktion mit anderen Fässern, Toxic-Fässern & Kisten!
+      for (let i = 0; i < state.objects.length; i++) {
+        const o = state.objects[i];
+        if (o.dead || (o.type !== "barrel" && o.type !== "toxic_barrel" && o.type !== "crate")) continue;
+        const d = Math.hypot(o.x - ex, o.y - ey);
+        if (d < 3.1 && hasLineOfSight(ex, ey, o.x, o.y)) {
+          damageObject(o, 55);
+        }
+      }
+      alertEnemiesInRange(10.0);
+    }
+
     function triggerExplosion(ex, ey, radius, maxDmg, damagePlayer) {
-      window.DukeAudio.playExplosion();
+      window.SectorAudio.playExplosion(getStereoPan(ex, ey));
       spawnExplosionVisual(ex, ey);
       spawnBurst(ex, ey, "#ff9911", 12);
       spawnBurst(ex, ey, "#ffe066", 8);
@@ -773,14 +1054,14 @@ window.DukeGame = (function () {
         const d = Math.hypot(e.x - ex, e.y - ey);
         if (d < radius && hasLineOfSight(ex, ey, e.x, e.y)) {
           const dmg = Math.round(maxDmg * (1 - (d / radius) * 0.75));
-          if (dmg > 4) damageEnemy(e, dmg);
+          if (dmg > 4) damageEnemy(e, dmg, true);
         }
       }
 
-      // Kettenreaktion: Fässer & Kisten im Radius treffen
+      // Kettenreaktion: Fässer, Toxic-Fässer & Kisten im Radius treffen
       for (let i = 0; i < state.objects.length; i++) {
         const o = state.objects[i];
-        if (o.dead || (o.type !== "barrel" && o.type !== "crate")) continue;
+        if (o.dead || (o.type !== "barrel" && o.type !== "toxic_barrel" && o.type !== "crate")) continue;
         const d = Math.hypot(o.x - ex, o.y - ey);
         if (d < radius && hasLineOfSight(ex, ey, o.x, o.y)) {
           damageObject(o, 50);
@@ -795,7 +1076,7 @@ window.DukeGame = (function () {
       const p = state.player;
       if (p.dead || state.levelWon) return;
 
-      // Rüstung schluckt 50% des Schadens (wie Duke Nukem 3D!)
+      // Rüstung schluckt 50% des Schadens (wie Sector 3D!)
       let remaining = dmg;
       if (p.armor > 0) {
         const absorbed = Math.min(p.armor, Math.ceil(dmg * 0.5));
@@ -806,12 +1087,12 @@ window.DukeGame = (function () {
       p.hurtFlash = Math.min(1.0, p.hurtFlash + 0.55);
       p.hurtFaceTimer = 0.55;
       p.shake = Math.max(p.shake, 0.35);
-      window.DukeAudio.playHurt();
+      window.SectorAudio.playHurt();
 
       if (p.hp <= 0) {
         p.dead = true;
         p.hp = 0;
-        window.DukeAudio.playEnemyDie(true);
+        window.SectorAudio.playEnemyDie(true);
         if (callbacks.onGameOver) callbacks.onGameOver();
       }
     }
@@ -823,11 +1104,17 @@ window.DukeGame = (function () {
     function triggerLevelWin() {
       state.levelWon = true;
       state.player.grinTimer = 5.0;
-      window.DukeAudio.playLevelWin();
-      sayDuke("Hail to the king, baby!");
+      window.SectorAudio.playLevelWin();
+      saySector(state.level.id === 2 ? "Piece of cake! Hail to the king, baby!" : "Hail to the king, baby!");
       setTimeout(() => {
         if (callbacks.onLevelWin && state && state.levelWon) {
-          callbacks.onLevelWin(state.level.stats);
+          const nextLevelId = state.level.id === 1 ? 2 : null;
+          callbacks.onLevelWin(state.level.stats, {
+            id: state.level.id,
+            code: state.level.code,
+            title: state.level.title,
+            nextLevelId
+          });
         }
       }, 700);
     }
@@ -836,7 +1123,7 @@ window.DukeGame = (function () {
     function spawnBurst(x, y, color, count) {
       for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2;
-        const spd = 0.6 + Math.random() * 2.4;
+        const spd = 0.6 + Math.random() * 2.6;
         state.effects.push({
           kind: "particle",
           x,
@@ -844,25 +1131,68 @@ window.DukeGame = (function () {
           vx: Math.cos(a) * spd,
           vy: Math.sin(a) * spd,
           z: 0.25 + Math.random() * 0.42,
-          vz: 0.8 + Math.random() * 1.6,
+          vz: 0.8 + Math.random() * 1.7,
           color,
-          size: 1 + Math.floor(Math.random() * 2),
-          life: 0.32 + Math.random() * 0.35,
-          maxLife: 0.68
+          size: 1.3 + Math.floor(Math.random() * 2),
+          life: 0.34 + Math.random() * 0.38,
+          maxLife: 0.72
         });
       }
     }
 
-    function spawnExplosionVisual(x, y) {
+    function spawnSparkFlash(x, y, duration) {
+      state.effects.push({
+        kind: "spark_flash",
+        x,
+        y,
+        z: 0.42,
+        scale: 0.46,
+        life: duration || 0.22,
+        maxLife: duration || 0.22
+      });
+    }
+
+    function spawnShellCasing(isShotgun) {
+      // Max. 12 Hülsen gleichzeitig, damit die Renderliste schlank bleibt
+      let count = 0;
+      for (let i = 0; i < state.effects.length; i++) {
+        if (state.effects[i].kind === "shell_casing") count++;
+      }
+      if (count >= 12) return;
+
+      const p = state.player;
+      const rightX = -Math.sin(p.dir);
+      const rightY = Math.cos(p.dir);
+      const fwdX = Math.cos(p.dir);
+      const fwdY = Math.sin(p.dir);
+      const ejectSpd = 1.6 + Math.random() * 0.9;
+      const backSpd = 0.3 + Math.random() * 0.4;
+      state.effects.push({
+        kind: "shell_casing",
+        x: p.x + rightX * 0.26 + fwdX * 0.18,
+        y: p.y + rightY * 0.26 + fwdY * 0.18,
+        vx: rightX * ejectSpd - fwdX * backSpd,
+        vy: rightY * ejectSpd - fwdY * backSpd,
+        z: 0.36,
+        vz: 1.9 + Math.random() * 0.9,
+        scale: isShotgun ? 0.17 : 0.13,
+        life: 6.0,
+        maxLife: 6.0,
+        bounced: 0
+      });
+    }
+
+    function spawnExplosionVisual(x, y, isToxic) {
       state.effects.push({
         kind: "explosion",
         x,
         y,
-        z: 0.12,
-        scale: 1.25,
-        life: 0.45,
-        maxLife: 0.45,
-        fullbright: true
+        z: 0.16,
+        scale: 1.48,
+        life: 0.62,
+        maxLife: 0.62,
+        fullbright: true,
+        toxic: !!isToxic
       });
     }
 
@@ -879,19 +1209,69 @@ window.DukeGame = (function () {
       });
     }
 
-    // ==================== GEGNER-KI ====================
+    // Hilfsfunktion: freie Blink-Position im Boss-Raum suchen (abseits vom Spieler & Wänden)
+    function findBossBlinkSpot(e) {
+      const p = state.player;
+      const ba = state.level.bossArena || { x1: 2.0, y1: 1.5, x2: 10.8, y2: 6.0 };
+      const minX = Math.max(1.8, ba.x1 + 0.6);
+      const maxX = Math.min(state.level.mapW - 1.8, ba.x2 - 0.6);
+      const minY = Math.max(1.4, ba.y1 + 0.5);
+      const maxY = Math.min(state.level.mapH - 1.6, ba.y2 - 0.7);
+      for (let attempt = 0; attempt < 22; attempt++) {
+        const bx = minX + Math.random() * Math.max(0.5, maxX - minX);
+        const by = minY + Math.random() * Math.max(0.5, maxY - minY);
+        const distP = Math.hypot(bx - p.x, by - p.y);
+        const distE = Math.hypot(bx - e.x, by - e.y);
+        if (distP < 2.8 || distE < 2.2) continue;
+        if (!collidesWithWorld(bx, by, e.radius + 0.12, e)) {
+          return { x: bx, y: by };
+        }
+      }
+      return null;
+    }
+
+    // Gegner-Separation (verhindert ineinander Steckenbleiben)
+    function computeEnemySeparation(e) {
+      let sx = 0;
+      let sy = 0;
+      const enemies = state.enemies;
+      for (let j = 0; j < enemies.length; j++) {
+        const o = enemies[j];
+        if (o === e || o.dead) continue;
+        const dx = e.x - o.x;
+        const dy = e.y - o.y;
+        const minD = e.radius + o.radius + 0.35;
+        const dSq = dx * dx + dy * dy;
+        if (dSq > 0.0001 && dSq < minD * minD) {
+          const d = Math.sqrt(dSq);
+          const push = (minD - d) / minD;
+          sx += (dx / d) * push;
+          sy += (dy / d) * push;
+        }
+      }
+      return { x: sx, y: sy };
+    }
+
+    // ==================== ERWEITERTE GEGNER-KI (FLOW-FIELD, TAKTIKEN, BOSS-PHASEN) ====================
     function updateEnemies(dt) {
       const p = state.player;
+      const projectiles = state.projectiles;
 
       for (let i = 0; i < state.enemies.length; i++) {
         const e = state.enemies[i];
         e.animTimer += dt;
 
-        if (e.dead) {
-          continue;
-        }
+        if (e.dead) continue;
 
         if (e.hitBarTimer > 0) e.hitBarTimer -= dt;
+        if (e.attackFlash > 0) e.attackFlash -= dt;
+        if (e.chargeFlash > 0) e.chargeFlash -= dt;
+        if (e.blinkFlash > 0) e.blinkFlash -= dt;
+        if (e.attackCooldown > 0) e.attackCooldown -= dt;
+        if (e.dodgeTimer > 0) e.dodgeTimer -= dt;
+        if (e.strafeTimer > 0) e.strafeTimer -= dt;
+        if (e.burstTimer > 0) e.burstTimer -= dt;
+
         if (e.wakeDelay > 0) {
           e.wakeDelay -= dt;
           continue;
@@ -908,75 +1288,295 @@ window.DukeGame = (function () {
           e.painTimer -= dt;
           if (e.painTimer <= 0) {
             e.flashWhite = false;
-            e.state = "chase";
+            if (e.state === "pain") e.state = "chase";
           }
           continue;
         }
 
-        if (e.attackFlash > 0) e.attackFlash -= dt;
-        if (e.attackCooldown > 0) e.attackCooldown -= dt;
+        // Ausweichen vor nahen Spieler-Raketen!
+        if (e.type !== "boss" && e.alerted && projectiles.length > 0) {
+          for (let k = 0; k < projectiles.length; k++) {
+            const pr = projectiles[k];
+            if (pr.owner === "player" && pr.type === "rocket") {
+              const rdx = e.x - pr.x;
+              const rdy = e.y - pr.y;
+              if (rdx * rdx + rdy * rdy < 6.25) {
+                const prSpd = Math.max(0.01, Math.hypot(pr.vx, pr.vy));
+                const perpX = -pr.vy / prSpd;
+                const perpY = pr.vx / prSpd;
+                const side = (rdx * perpX + rdy * perpY) >= 0 ? 1 : -1;
+                e.dodgeDirX = perpX * side;
+                e.dodgeDirY = perpY * side;
+                e.dodgeTimer = 0.28;
+                break;
+              }
+            }
+          }
+        }
+        if (e.dodgeTimer > 0) {
+          moveEntity(e, e.dodgeDirX * e.speed * 1.45 * dt, e.dodgeDirY * e.speed * 1.45 * dt, e);
+          continue;
+        }
 
         const dx = p.x - e.x;
         const dy = p.y - e.y;
         const dist = Math.hypot(dx, dy);
-        const los = !p.dead && dist < 14.0 && hasLineOfSight(e.x, e.y, p.x, p.y);
+        const los = !p.dead && dist < 15.0 && hasLineOfSight(e.x, e.y, p.x, p.y);
 
+        // Sichtkontakt + Gruppen-Alarm
         if (!e.alerted && los && dist < 11.5) {
           e.alerted = true;
           e.state = "chase";
+          e.lastSeenX = p.x;
+          e.lastSeenY = p.y;
+          window.SectorAudio.playEnemyAlert(e.type === "pigcop", getStereoPan(e.x, e.y));
+          alertNearbyEnemies(e, 6.2);
         }
 
         if (!e.alerted || p.dead) continue;
 
-        // Schießen wenn Sichtkontakt
-        const attackRange = e.type === "boss" ? 10.5 : e.type === "pigcop" ? 7.5 : 9.0;
-        if (los && dist < attackRange && e.attackCooldown <= 0) {
-          e.state = "attack";
-          e.attackFlash = 0.24;
+        if (los) {
+          e.lastSeenX = p.x;
+          e.lastSeenY = p.y;
+        }
 
-          const aimAngle = Math.atan2(dy, dx);
+        const sep = computeEnemySeparation(e);
+        const sepX = sep.x * e.speed * 0.72 * dt;
+        const sepY = sep.y * e.speed * 0.72 * dt;
+
+        // Ausstehende Burst-Schüsse (Trooper 2er-Burst / Boss Triple-Burst)
+        if (e.burstLeft > 0 && e.burstTimer <= 0) {
+          e.burstLeft--;
+          e.burstTimer = 0.24;
+          e.attackFlash = 0.18;
+          const aim = Math.atan2(dy, dx) + (Math.random() - 0.5) * 0.07;
           if (e.type === "boss") {
-            spawnEnemyProjectile(e, aimAngle, true);
-            if (e.hp < e.maxHp * 0.5) {
-              // Wenn Boss unter 50% HP: Doppel-Schuss!
-              spawnEnemyProjectile(e, aimAngle - 0.22, true);
-              spawnEnemyProjectile(e, aimAngle + 0.22, true);
-            }
-            e.attackCooldown = 1.65;
-          } else if (e.type === "pigcop") {
-            // Pig Cop schießt mit Schrotflinte (Nah-/Mitteldistanz!)
-            if (dist < 4.8) {
-              // Direkter spürbarer Schrot-Treffer + sichtbares Mündungsfeuer
-              spawnBurst(e.x + (dx / dist) * 0.4, e.y + (dy / dist) * 0.4, "#ffaa22", 6);
-              window.DukeAudio.playShotgun();
-              const dmg = Math.round(Math.max(7, 22 - dist * 2.6));
-              damagePlayerFn(dmg);
-            } else {
-              spawnEnemyProjectile(e, aimAngle + (Math.random() - 0.5) * 0.08, false);
-            }
-            e.attackCooldown = 1.85 + Math.random() * 0.55;
+            spawnEnemyProjectile(e, aim, true, e.enraged ? 1.25 : 1.0, false);
           } else {
-            spawnEnemyProjectile(e, aimAngle + (Math.random() - 0.5) * 0.08, false);
-            e.attackCooldown = 1.55 + Math.random() * 0.65;
+            spawnEnemyProjectile(e, aim, false, 1.12, false);
+          }
+          if (e.burstLeft === 0) e.state = "chase";
+          continue;
+        }
+
+        // ==================== OCTABRAIN BOSS KI ====================
+        if (e.type === "boss") {
+          // Sicherheits-Check: Wutphase unter 50% HP auch bei direkter HP-Änderung auslösen
+          if (!e.enraged && e.hp <= e.maxHp * 0.5) {
+            e.enraged = true;
+            e.chargeTimer = 0;
+            e.blinkCooldown = Math.min(e.blinkCooldown, 2.2);
+            window.SectorAudio.playBossRoar(getStereoPan(e.x, e.y));
+            addMessage("OCTABRAIN WÜTET! VORSICHT!", "#ff44aa", 3.0);
+            spawnBurst(e.x, e.y, "#00f0ff", 16);
+            spawnSparkFlash(e.x, e.y, 0.45);
+            pShake(0.45);
+          }
+          // Boss-Blink in Wutphase unter 45% HP (alle ~8.5s)
+          if (e.enraged && e.hp < e.maxHp * 0.45 && e.blinkCooldown <= 0 && e.chargeTimer <= 0) {
+            const spot = findBossBlinkSpot(e);
+            if (spot) {
+              spawnSparkFlash(e.x, e.y, 0.3);
+              spawnBurst(e.x, e.y, "#00f0ff", 12);
+              e.x = spot.x;
+              e.y = spot.y;
+              e.blinkFlash = 0.35;
+              spawnSparkFlash(e.x, e.y, 0.35);
+              spawnBurst(e.x, e.y, "#00f0ff", 12);
+              window.SectorAudio.playOctaball(getStereoPan(e.x, e.y));
+              e.blinkCooldown = 8.5;
+              e.attackCooldown = Math.min(e.attackCooldown, 0.5);
+              continue;
+            }
+          }
+
+          // Auflade-Phase (Telegraphing mit cyanfarbenem Blitzen & Summen!)
+          if (e.chargeTimer > 0) {
+            e.chargeTimer -= dt;
+            e.chargeFlash = 0.12;
+            if (e.chargeTimer <= 0) {
+              e.attackFlash = 0.28;
+              const aim = Math.atan2(dy, dx);
+              const spdMult = e.enraged ? 1.24 : 1.0;
+              const pattern = e.attackPattern % 3;
+              e.attackPattern++;
+
+              if (pattern === 0) {
+                if (e.enraged) {
+                  for (let f = -2; f <= 2; f++) {
+                    spawnEnemyProjectile(e, aim + f * 0.23, true, spdMult, f !== 0);
+                  }
+                } else {
+                  for (let f = -1; f <= 1; f++) {
+                    spawnEnemyProjectile(e, aim + f * 0.22, true, spdMult, f !== 0);
+                  }
+                }
+              } else if (pattern === 1) {
+                spawnEnemyProjectile(e, aim, true, spdMult, false);
+                e.burstLeft = 2;
+                e.burstTimer = 0.24;
+              } else {
+                const count = e.enraged ? 8 : 6;
+                for (let rIdx = 0; rIdx < count; rIdx++) {
+                  const ra = aim + (rIdx * Math.PI * 2) / count;
+                  spawnEnemyProjectile(e, ra, true, spdMult * 0.9, rIdx !== 0);
+                }
+              }
+              e.state = "attack";
+              e.attackCooldown = e.enraged ? 1.25 : 1.75;
+            }
+            continue;
+          }
+
+          // Boss startet Aufladung bei Sichtkontakt
+          if (los && dist < 11.5 && e.attackCooldown <= 0) {
+            e.state = "charge";
+            e.chargeTimer = e.enraged ? 0.42 : 0.54;
+            e.chargeFlash = 0.18;
+            window.SectorAudio.playBossCharge(getStereoPan(e.x, e.y));
+            continue;
+          }
+
+          // Boss schwebt dynamisch seitlich & hält Abstand (~3.5 .. 7.5)
+          e.state = "strafe";
+          if (e.strafeTimer <= 0) {
+            e.orbitDir = Math.random() < 0.5 ? -1 : 1;
+            e.strafeTimer = 1.2 + Math.random() * 1.4;
+          }
+          const ba = state.level.bossArena || { x1: 1.0, y1: 1.0, x2: 11.2, y2: 6.4 };
+          const bossSpd = e.speed * (e.enraged ? 1.38 : 1.08);
+          let mvx = sepX;
+          let mvy = sepY;
+          if (los) {
+            const nx = dx / Math.max(0.01, dist);
+            const ny = dy / Math.max(0.01, dist);
+            const perpX = -ny * e.orbitDir;
+            const perpY = nx * e.orbitDir;
+            const radial = dist > 6.8 ? 0.62 : dist < 3.4 ? -0.55 : 0.05;
+            mvx += (nx * radial + perpX * 0.78) * bossSpd * dt;
+            mvy += (ny * radial + perpY * 0.78) * bossSpd * dt;
+            if (e.y + mvy > ba.y2 - 1.0 && mvy > 0) mvy = -mvy;
+            if (e.y + mvy < ba.y1 + 0.4 && mvy < 0) mvy = -mvy;
+            if (e.x + mvx < ba.x1 + 0.5 && mvx < 0) mvx = -mvx;
+            if (e.x + mvx > ba.x2 - 0.5 && mvx > 0) mvx = -mvx;
+            const ox = e.x, oy = e.y;
+            moveEntity(e, mvx, mvy, e);
+            if (Math.hypot(e.x - ox, e.y - oy) < 0.002) {
+              e.orbitDir = -e.orbitDir;
+            }
+          } else {
+            moveEntity(e, mvx, mvy, e);
           }
           continue;
         }
 
-        // Verfolgung (Chase)
-        e.state = "chase";
-        if (dist > 1.15) {
-          const desiredX = dx / Math.max(0.01, dist);
-          const desiredY = dy / Math.max(0.01, dist);
-          const stepX = desiredX * e.speed * dt;
-          const stepY = desiredY * e.speed * dt;
+        // ==================== ASSAULT TROOPER KI (AGIL, STRAFE, 2ER-BURST, KITING) ====================
+        if (e.type === "trooper") {
+          const attackRange = 9.2;
+          if (los && dist < attackRange && e.attackCooldown <= 0 && e.burstLeft === 0) {
+            e.state = "attack";
+            e.attackFlash = 0.2;
+            const aimAngle = Math.atan2(dy, dx) + (Math.random() - 0.5) * 0.07;
+            spawnEnemyProjectile(e, aimAngle, false, 1.05, false);
+            if (Math.random() < 0.4) {
+              e.burstLeft = 1;
+              e.burstTimer = 0.24;
+              e.attackCooldown = 1.5 + Math.random() * 0.55;
+            } else {
+              e.attackCooldown = 1.35 + Math.random() * 0.55;
+            }
+          }
 
-          // Vorwärts bewegen; wenn blockiert, seitlich ausweichen
-          const oldX = e.x, oldY = e.y;
-          moveEntity(e, stepX, stepY, e);
-          if (Math.hypot(e.x - oldX, e.y - oldY) < 0.002) {
-            // Versuch seitlich auszuweichen
-            const side = (e.id % 2 === 0 ? 1 : -1);
-            moveEntity(e, -desiredY * e.speed * dt * side, desiredX * e.speed * dt * side, e);
+          if (los) {
+            if (e.strafeTimer <= 0) {
+              e.strafeDir = Math.random() < 0.5 ? -1 : 1;
+              e.strafeTimer = 0.85 + Math.random() * 1.1;
+            }
+            const nx = dx / Math.max(0.01, dist);
+            const ny = dy / Math.max(0.01, dist);
+            const perpX = -ny * e.strafeDir;
+            const perpY = nx * e.strafeDir;
+            const radial = dist < 2.3 ? -0.72 : dist > 6.2 ? 0.78 : 0.05;
+            const strafeWeight = dist < 8.0 ? 0.82 : 0.25;
+            const ox = e.x, oy = e.y;
+            e.state = dist >= 2.3 && dist <= 6.2 ? "strafe" : "chase";
+            moveEntity(e, (nx * radial + perpX * strafeWeight) * e.speed * dt + sepX, (ny * radial + perpY * strafeWeight) * e.speed * dt + sepY, e);
+            if (Math.hypot(e.x - ox, e.y - oy) < 0.002 && strafeWeight > 0.4) {
+              e.strafeDir = -e.strafeDir;
+              e.strafeTimer = 0.6;
+            }
+          } else {
+            e.state = "chase";
+            const flowTarget = getFlowSteerTarget(e);
+            const tx = flowTarget ? flowTarget.x : e.lastSeenX;
+            const ty = flowTarget ? flowTarget.y : e.lastSeenY;
+            const fdx = tx - e.x, fdy = ty - e.y;
+            const fd = Math.hypot(fdx, fdy);
+            if (fd > 0.08) {
+              const ox = e.x, oy = e.y;
+              moveEntity(e, (fdx / fd) * e.speed * dt + sepX, (fdy / fd) * e.speed * dt + sepY, e);
+              if (Math.hypot(e.x - ox, e.y - oy) < 0.002) {
+                const side = (e.id % 2 === 0 ? 1 : -1);
+                moveEntity(e, (-fdy / fd) * e.speed * 0.85 * side * dt, (fdx / fd) * e.speed * 0.85 * side * dt, e);
+              }
+            }
+          }
+          continue;
+        }
+
+        // ==================== PIG COP KI (STÜRMER, TELEGRAPH + SICHTBARE SCHROTGARBE!) ====================
+        if (e.type === "pigcop") {
+          if (e.windupTimer > 0) {
+            e.windupTimer -= dt;
+            if (e.windupTimer <= 0) {
+              e.attackFlash = 0.26;
+              const aim = Math.atan2(dy, dx);
+              if (dist < 3.2 && los) {
+                spawnBurst(e.x + Math.cos(aim) * 0.45, e.y + Math.sin(aim) * 0.45, "#ffaa22", 7);
+                window.SectorAudio.playShotgun(getStereoPan(e.x, e.y));
+                const dmg = Math.round(Math.max(9, 20 - dist * 2.5));
+                damagePlayerFn(dmg);
+              } else {
+                for (let s = -1; s <= 1; s++) {
+                  spawnEnemyProjectile(e, aim + s * 0.13 + (Math.random() - 0.5) * 0.04, false, 1.08, s !== 0);
+                }
+              }
+              e.state = "attack";
+              e.attackCooldown = 1.55 + Math.random() * 0.55;
+            }
+            continue;
+          }
+
+          const attackRange = 7.2;
+          if (los && dist < attackRange && e.attackCooldown <= 0) {
+            e.state = "windup";
+            e.windupTimer = dist < 4.6 ? 0.26 : 0.16;
+            e.attackFlash = 0.1;
+            continue;
+          }
+
+          if (los) {
+            e.state = "chase";
+            const nx = dx / Math.max(0.01, dist);
+            const ny = dy / Math.max(0.01, dist);
+            const approach = dist > 2.1 ? 0.95 : 0.1;
+            const weave = dist > 3.2 ? Math.sin(e.animTimer * 3.1 + e.id) * 0.32 : 0;
+            moveEntity(e, (nx * approach - ny * weave) * e.speed * dt + sepX, (ny * approach + nx * weave) * e.speed * dt + sepY, e);
+          } else {
+            e.state = "chase";
+            const flowTarget = getFlowSteerTarget(e);
+            const tx = flowTarget ? flowTarget.x : e.lastSeenX;
+            const ty = flowTarget ? flowTarget.y : e.lastSeenY;
+            const fdx = tx - e.x, fdy = ty - e.y;
+            const fd = Math.hypot(fdx, fdy);
+            if (fd > 0.08) {
+              const ox = e.x, oy = e.y;
+              moveEntity(e, (fdx / fd) * e.speed * dt + sepX, (fdy / fd) * e.speed * dt + sepY, e);
+              if (Math.hypot(e.x - ox, e.y - oy) < 0.002) {
+                const side = (e.id % 2 === 0 ? 1 : -1);
+                moveEntity(e, (-fdy / fd) * e.speed * 0.85 * side * dt, (fdx / fd) * e.speed * 0.85 * side * dt, e);
+              }
+            }
           }
         }
       }
@@ -1003,7 +1603,6 @@ window.DukeGame = (function () {
         }
 
         if (!remove && pr.owner === "player") {
-          // Gegner treffen
           for (let j = 0; j < state.enemies.length; j++) {
             const e = state.enemies[j];
             if (e.dead) continue;
@@ -1013,14 +1612,14 @@ window.DukeGame = (function () {
               break;
             }
           }
-          // Fässer & Kisten treffen
           if (!remove) {
             for (let j = 0; j < state.objects.length; j++) {
               const o = state.objects[j];
-              if (o.dead || (o.type !== "barrel" && o.type !== "crate")) continue;
+              if (o.dead || (o.type !== "barrel" && o.type !== "toxic_barrel" && o.type !== "crate")) continue;
               if (Math.hypot(o.x - pr.x, o.y - pr.y) < o.radius + 0.25) {
                 remove = true;
-                triggerExplosion(pr.x, pr.y, pr.splashRadius, pr.dmg, true);
+                if (o.type === "toxic_barrel") explodeToxicBarrel(o);
+                else triggerExplosion(pr.x, pr.y, pr.splashRadius, pr.dmg, true);
                 break;
               }
             }
@@ -1031,6 +1630,17 @@ window.DukeGame = (function () {
             remove = true;
             damagePlayerFn(pr.dmg);
             spawnBurst(pr.x, pr.y, pr.type === "octaball" ? "#00ffff" : "#ff4400", 6);
+          } else {
+            for (let j = 0; j < state.objects.length; j++) {
+              const o = state.objects[j];
+              if (o.dead || (o.type !== "barrel" && o.type !== "toxic_barrel")) continue;
+              if (Math.hypot(o.x - pr.x, o.y - pr.y) < o.radius + 0.2) {
+                remove = true;
+                if (o.type === "toxic_barrel") explodeToxicBarrel(o);
+                else explodeBarrel(o);
+                break;
+              }
+            }
           }
         }
 
@@ -1082,7 +1692,7 @@ window.DukeGame = (function () {
             p.weaponSwitchAnim = 0.8;
             p.ammoShells = Math.min(50, p.ammoShells + 12);
             addMessage("SHOTGUN GEFUNDEN! [Taste 2]", "#ffb000", 3.0);
-            sayDuke("Come get some!");
+            saySector("Come get some!");
             picked = true;
           } else if (p.ammoShells < 50) {
             p.ammoShells = Math.min(50, p.ammoShells + 10);
@@ -1096,7 +1706,7 @@ window.DukeGame = (function () {
             p.weaponSwitchAnim = 0.8;
             p.ammoRockets = Math.min(25, p.ammoRockets + 4);
             addMessage("RPG-RAKETENWERFER GEFUNDEN! [Taste 3]", "#ff6622", 3.2);
-            sayDuke("Blow it out your ass!");
+            saySector("Blow it out your ass!");
             picked = true;
           } else if (p.ammoRockets < 25) {
             p.ammoRockets = Math.min(25, p.ammoRockets + 4);
@@ -1107,15 +1717,22 @@ window.DukeGame = (function () {
           p.hasBlueKey = true;
           p.armor = Math.min(100, p.armor + 10);
           p.grinTimer = 2.5;
-          addMessage("BLAUE KEYCARD ERHALTEN! Öffnet die Blaue Tür im Norden.", "#00d4ff", 4.5);
-          sayDuke("I've got the key, baby!");
+          addMessage("BLAUE KEYCARD ERHALTEN! Öffnet die Blaue Tür.", "#00d4ff", 4.5);
+          saySector("I've got the key, baby!");
+          picked = true;
+        } else if (pk.type === "red_keycard") {
+          p.hasRedKey = true;
+          p.armor = Math.min(100, p.armor + 15);
+          p.grinTimer = 2.5;
+          addMessage("ROTE KEYCARD ERHALTEN! Öffnet die Rote Tür zum Reactor Dom.", "#ff4455", 4.5);
+          saySector("Come get some!");
           picked = true;
         }
 
         if (picked) {
           pk.taken = true;
           state.level.stats.items++;
-          window.DukeAudio.playWeaponPickup();
+          window.SectorAudio.playWeaponPickup();
         }
       }
     }
@@ -1147,7 +1764,7 @@ window.DukeGame = (function () {
           const playerInDoor = Math.hypot(p.x - (d.x + 0.5), p.y - (d.y + 0.5)) < 0.72;
           if (d.timer <= 0 && !playerInDoor) {
             d.state = "closing";
-            window.DukeAudio.playDoor();
+            window.SectorAudio.playDoor(getStereoPan(d.x + 0.5, d.y + 0.5));
           }
         } else if (d.state === "closing") {
           d.open -= dt * 1.25;
@@ -1172,6 +1789,28 @@ window.DukeGame = (function () {
           ef.y += ef.vy * dt;
           ef.z = Math.max(0, ef.z + ef.vz * dt);
           ef.vz -= 4.5 * dt;
+        } else if (ef.kind === "shell_casing") {
+          if (ef.bounced < 2) {
+            ef.x += ef.vx * dt;
+            ef.y += ef.vy * dt;
+            ef.z += ef.vz * dt;
+            ef.vz -= 8.5 * dt;
+            if (ef.z <= 0.02) {
+              ef.z = 0.02;
+              if (ef.vz < -1.0) {
+                ef.vz = -ef.vz * 0.34;
+                ef.vx *= 0.5;
+                ef.vy *= 0.5;
+                ef.bounced++;
+                window.SectorAudio.playShellBounce(getStereoPan(ef.x, ef.y));
+              } else {
+                ef.vz = 0;
+                ef.vx = 0;
+                ef.vy = 0;
+                ef.bounced = 2;
+              }
+            }
+          }
         }
       }
       // Kurze Lichtblitze an interaktiven Objekten abklingen lassen
@@ -1179,6 +1818,60 @@ window.DukeGame = (function () {
         const o = state.objects[i];
         if (o.flashTimer > 0) o.flashTimer -= dt;
         if (o.boostTimer > 0) o.boostTimer -= dt;
+      }
+
+      // Dezente Umgebungs-Partikel (Generator-Funken & Bio-Dunst an Reaktoren)
+      let ambientCount = 0;
+      for (let i = 0; i < state.effects.length; i++) {
+        if (state.effects[i].ambient) ambientCount++;
+      }
+      if (ambientCount < 22) {
+        const p = state.player;
+        for (let i = 0; i < state.objects.length; i++) {
+          const o = state.objects[i];
+          if (o.dead || !o.emitsSparks) continue;
+          const dSq = (o.x - p.x) * (o.x - p.x) + (o.y - p.y) * (o.y - p.y);
+          if (dSq > 110) continue;
+          o.sparkTimer = (o.sparkTimer || 0.5) - dt;
+          if (o.sparkTimer <= 0) {
+            o.sparkTimer = 0.35 + Math.random() * 0.95;
+            state.effects.push({
+              kind: "particle",
+              ambient: true,
+              x: o.x + (Math.random() - 0.5) * 0.35,
+              y: o.y + (Math.random() - 0.5) * 0.35,
+              vx: (Math.random() - 0.5) * 0.5,
+              vy: (Math.random() - 0.5) * 0.5,
+              z: 0.9 + Math.random() * 0.25,
+              vz: -0.3 + Math.random() * 0.6,
+              color: Math.random() < 0.5 ? "#00e5ff" : "#ffaa33",
+              size: 1.2,
+              life: 0.32 + Math.random() * 0.25,
+              maxLife: 0.55
+            });
+          }
+        }
+        const vents = state.level.ambientVents;
+        if (vents && vents.length && Math.random() < dt * 3.8) {
+          const v = vents[Math.floor(Math.random() * vents.length)];
+          const dSq = (v.x - p.x) * (v.x - p.x) + (v.y - p.y) * (v.y - p.y);
+          if (dSq < 140) {
+            state.effects.push({
+              kind: "particle",
+              ambient: true,
+              x: v.x + (Math.random() - 0.5) * v.spread,
+              y: v.y + (Math.random() - 0.5) * v.spread,
+              vx: (Math.random() - 0.5) * 0.25,
+              vy: (Math.random() - 0.5) * 0.25,
+              z: v.z,
+              vz: v.vz,
+              color: v.color,
+              size: 1.4,
+              life: 0.75 + Math.random() * 0.45,
+              maxLife: 1.2
+            });
+          }
+        }
       }
     }
 
@@ -1229,9 +1922,18 @@ window.DukeGame = (function () {
         }
       }
 
-      // Gehen-Bobbing (wie Duke3D)
+      // Gehen-Bobbing & Schrittgeräusche (wie in Sector 3D)
       if (moving) {
+        const prevBob = p.bobPhase;
         p.bobPhase += dt * (sprinting ? 13 : 9.5);
+        const prevStep = Math.floor(prevBob / Math.PI);
+        const nextStep = Math.floor(p.bobPhase / Math.PI);
+        if (nextStep > prevStep) {
+          const gx = Math.max(0, Math.min(state.level.mapW - 1, Math.floor(p.x)));
+          const gy = Math.max(0, Math.min(state.level.mapH - 1, Math.floor(p.y)));
+          const floorType = state.level.floorMap[gy][gx];
+          window.SectorAudio.playFootstep(floorType !== 1, sprinting);
+        }
         p.walkBob += (1 - p.walkBob) * Math.min(1, dt * 10);
       } else {
         p.walkBob += (0 - p.walkBob) * Math.min(1, dt * 10);
@@ -1329,32 +2031,51 @@ window.DukeGame = (function () {
         else if (e.type === "boss") frame = Math.floor(e.animTimer * 4) % 2 === 0 ? sprites.boss.float0 : sprites.boss.float1;
         else frame = Math.floor(e.animTimer * 5) % 2 === 0 ? sprites[e.type].walk0 : sprites[e.type].walk1;
 
+        const eZ = e.type === "boss" ? 0.22 + Math.sin(e.animTimer * 3) * 0.05 : 0;
         arr.push({
           x: e.x,
           y: e.y,
-          z: e.type === "boss" ? 0.22 + Math.sin(e.animTimer * 3) * 0.05 : 0,
+          z: eZ,
           scale: e.scale,
           canvas: frame,
           flashWhite: e.flashWhite,
           fullbright: false
         });
+
+        // Boss-Auflade-Energie-Orb / Blink-Blitz direkt am Octabrain sichtbar machen!
+        if (e.type === "boss" && (e.chargeFlash > 0 || e.blinkFlash > 0)) {
+          arr.push({
+            x: e.x + (Math.random() - 0.5) * 0.12,
+            y: e.y + (Math.random() - 0.5) * 0.12,
+            z: eZ + 0.16,
+            scale: e.blinkFlash > 0 ? 0.95 : 0.56,
+            canvas: e.blinkFlash > 0 ? sprites.spark_hit : sprites.octaball,
+            fullbright: true
+          });
+        }
       }
 
-      // 4. Objekte (Fässer, Kisten, Toilette, Konsolen, Jukebox, Exit)
+      // 4. Objekte (Fässer, Toxic-Fässer, Kisten, Generatoren, Toilette, Konsolen, Jukebox, Exit)
       for (let i = 0; i < state.objects.length; i++) {
         const o = state.objects[i];
         let canvas = sprites[o.type];
         if (o.type === "crate" && o.dead) canvas = sprites.crate_broken;
-        else if (o.type === "barrel" && o.dead) continue;
+        else if ((o.type === "barrel" || o.type === "toxic_barrel") && o.dead) continue;
         else if (o.type === "console") canvas = o.active ? sprites.console_on : sprites.console_off;
         if (!canvas) continue;
         arr.push({
           x: o.x,
           y: o.y,
           z: 0,
-          scale: o.type === "exit_terminal" ? 1.05 : o.type === "toilet" ? 0.85 : 0.82,
+          scale:
+            o.type === "exit_terminal" ? 1.02 :
+            o.type === "jukebox" ? 0.88 :
+            o.type === "generator" ? 0.86 :
+            o.type === "console" ? 0.84 :
+            o.type === "toilet" ? 0.72 :
+            o.type === "crate" ? 0.78 : 0.74,
           canvas,
-          fullbright: o.type === "exit_terminal" || o.type === "jukebox"
+          fullbright: o.type === "exit_terminal" || o.type === "jukebox" || o.type === "generator" || o.type === "toxic_barrel"
         });
       }
 
@@ -1364,13 +2085,14 @@ window.DukeGame = (function () {
         if (pk.taken) continue;
         const canvas = sprites[pk.type];
         if (!canvas) continue;
+        const isKey = pk.type === "blue_keycard" || pk.type === "red_keycard";
         arr.push({
           x: pk.x,
           y: pk.y,
           z: pk.z,
-          scale: pk.type === "blue_keycard" ? 0.62 : pk.type === "rpg" || pk.type === "shotgun" ? 0.72 : 0.58,
+          scale: isKey ? 0.62 : pk.type === "rpg" || pk.type === "shotgun" ? 0.72 : 0.58,
           canvas,
-          fullbright: pk.type === "blue_keycard"
+          fullbright: isKey
         });
       }
 
@@ -1389,19 +2111,39 @@ window.DukeGame = (function () {
         });
       }
 
-      // 7. Explosionen
+      // 7. Explosionen, Treffer-Funken & ausgeworfene Patronenhülsen
       for (let i = 0; i < state.effects.length; i++) {
         const ef = state.effects[i];
         if (ef.kind === "explosion") {
           const t = 1 - ef.life / ef.maxLife;
-          const key = t < 0.33 ? "explosion0" : t < 0.66 ? "explosion1" : "explosion2";
+          const prefix = ef.toxic ? "toxic_explosion" : "explosion";
+          const key = t < 0.3 ? prefix + "0" : t < 0.65 ? prefix + "1" : prefix + "2";
+          arr.push({
+            x: ef.x,
+            y: ef.y,
+            z: ef.z + t * 0.22,
+            scale: ef.scale * (0.75 + t * 0.62),
+            canvas: sprites[key],
+            fullbright: true
+          });
+        } else if (ef.kind === "spark_flash") {
+          const t = 1 - ef.life / ef.maxLife;
           arr.push({
             x: ef.x,
             y: ef.y,
             z: ef.z,
             scale: ef.scale * (0.8 + t * 0.5),
-            canvas: sprites[key],
+            canvas: sprites.spark_hit,
             fullbright: true
+          });
+        } else if (ef.kind === "shell_casing") {
+          arr.push({
+            x: ef.x,
+            y: ef.y,
+            z: ef.z,
+            scale: ef.scale,
+            canvas: sprites.shell_casing,
+            fullbright: false
           });
         }
       }
@@ -1424,21 +2166,41 @@ window.DukeGame = (function () {
       const p = state.player;
       const t = lv.time;
 
-      // 1. Stationäre Raumlichter (Neon, Deckenlampen, Security-Alarm, Keycard, Exit)
+      // 1. Stationäre Raumlichter (Neon, Deckenlampen, Security-Alarm, Keycard, Exit, Boss-Reaktoren)
       const statics = lv.staticLights || [];
+      const bossEntity = state.enemies.find(e => e.type === "boss" && !e.dead);
+      const bossEnraged = !!(bossEntity && bossEntity.enraged);
+
       for (let i = 0; i < statics.length; i++) {
         const sl = statics[i];
         if (sl.alarmOnly && !lv.alarmActive) continue;
         if (sl.alarmOffOnly && lv.alarmActive) continue;
         if (sl.keycardGlow) {
-          const kc = state.pickups.find(pk => pk.type === "blue_keycard");
+          const wantType = sl.keyType === "red" ? "red_keycard" : "blue_keycard";
+          const kc = state.pickups.find(pk => pk.type === wantType);
           if (!kc || kc.taken) continue;
+        }
+        // Boss-Reaktorlichter schalten in der Wutphase auf bedrohliches Rot-Magenta um!
+        if (sl.reactorLight && bossEnraged) {
+          const fastPulse = 0.72 + 0.28 * Math.sin(t * 6.8 + i);
+          lights.push({
+            x: sl.x,
+            y: sl.y,
+            z: sl.z,
+            radius: sl.radius + 0.8,
+            r: 255,
+            g: 40 + Math.floor(Math.sin(t * 4.5) * 25),
+            b: 155,
+            intensity: 1.05 * fastPulse
+          });
+          continue;
         }
         let inten = sl.intensity;
         if (sl.pulseSpeed) {
           inten *= 0.78 + 0.22 * Math.sin(t * sl.pulseSpeed + i * 1.3);
         }
         lights.push({
+          staticIdx: i,
           x: sl.x,
           y: sl.y,
           z: sl.z,
@@ -1465,21 +2227,34 @@ window.DukeGame = (function () {
         });
       }
 
-      // 3. Aktive Explosionen (gewaltiges Feuerlicht!)
+      // 3. Aktive Explosionen (Feuerlicht ODER giftgrünes Säurelicht!)
       for (let i = 0; i < state.effects.length; i++) {
         const ef = state.effects[i];
         if (ef.kind === "explosion") {
           const k = Math.max(0.2, ef.life / ef.maxLife);
-          lights.push({
-            x: ef.x,
-            y: ef.y,
-            z: 0.4,
-            radius: 6.8,
-            r: 255,
-            g: 145,
-            b: 35,
-            intensity: k * 1.35
-          });
+          if (ef.toxic) {
+            lights.push({
+              x: ef.x,
+              y: ef.y,
+              z: 0.45,
+              radius: 7.0,
+              r: 55,
+              g: 255,
+              b: 110,
+              intensity: k * 1.4
+            });
+          } else {
+            lights.push({
+              x: ef.x,
+              y: ef.y,
+              z: 0.4,
+              radius: 6.8,
+              r: 255,
+              g: 145,
+              b: 35,
+              intensity: k * 1.35
+            });
+          }
         }
       }
 
@@ -1495,16 +2270,20 @@ window.DukeGame = (function () {
         }
       }
 
-      // 5. Gegner-Mündungsfeuer beim Schießen
+      // 5. Gegner-Mündungsfeuer & Boss-Auflade-/Blink-Licht
       for (let i = 0; i < state.enemies.length; i++) {
         const e = state.enemies[i];
-        if (e.dead || e.attackFlash <= 0) continue;
-        if (e.type === "pigcop") {
-          lights.push({ x: e.x, y: e.y, z: 0.55, radius: 3.4, r: 255, g: 170, b: 60, intensity: 1.0 });
-        } else if (e.type === "boss") {
-          lights.push({ x: e.x, y: e.y, z: 0.5, radius: 4.2, r: 0, g: 240, b: 255, intensity: 1.1 });
-        } else {
-          lights.push({ x: e.x, y: e.y, z: 0.5, radius: 2.8, r: 255, g: 95, b: 35, intensity: 0.85 });
+        if (e.dead) continue;
+        if (e.type === "boss" && (e.chargeFlash > 0 || e.blinkFlash > 0)) {
+          lights.push({ x: e.x, y: e.y, z: 0.55, radius: 4.2, r: 0, g: 240, b: 255, intensity: 1.25 });
+        } else if (e.attackFlash > 0) {
+          if (e.type === "pigcop") {
+            lights.push({ x: e.x, y: e.y, z: 0.55, radius: 3.4, r: 255, g: 170, b: 60, intensity: 1.0 });
+          } else if (e.type === "boss") {
+            lights.push({ x: e.x, y: e.y, z: 0.5, radius: 4.2, r: 0, g: 240, b: 255, intensity: 1.1 });
+          } else {
+            lights.push({ x: e.x, y: e.y, z: 0.5, radius: 2.8, r: 255, g: 95, b: 35, intensity: 0.85 });
+          }
         }
       }
 
@@ -1545,6 +2324,7 @@ window.DukeGame = (function () {
 
       updatePlayer(dt, consumedInput);
       updateDoors(dt);
+      updatePlayerFlowField(dt);
       updateEnemies(dt);
       updateProjectiles(dt);
       updatePickups(dt);
@@ -1586,12 +2366,48 @@ window.DukeGame = (function () {
         p.targetHint = null;
       }
 
+      // Security-Alarm-Sirene (räumlich aus dem levelabhängigen alarmZone-Bereich!)
+      const az = state.level.alarmZone;
+      if (state.level.alarmActive && az && p.x >= az.x1 && p.y >= az.y1 && p.x <= az.x2 && p.y <= az.y2) {
+        let nearestLight = null;
+        let bestDist = 11.0;
+        const sls = state.level.staticLights || [];
+        for (let i = 0; i < sls.length; i++) {
+          const sl = sls[i];
+          if (!sl.alarmOnly) continue;
+          const d = Math.hypot(p.x - sl.x, p.y - sl.y);
+          if (d < bestDist) { bestDist = d; nearestLight = sl; }
+        }
+        if (nearestLight) {
+          const vol = Math.max(0.15, 1.0 - bestDist / 10.5);
+          window.SectorAudio.playAlarmSiren(getStereoPan(nearestLight.x, nearestLight.y), vol);
+        }
+      }
+
+      // Adaptive Musik-Intensität anhand naher alarmierter Gegner, Kampflärm & Boss-Raum
+      let alertedNear = 0;
+      let bossAlive = false;
+      for (let i = 0; i < state.enemies.length; i++) {
+        const e = state.enemies[i];
+        if (e.dead) continue;
+        if (e.type === "boss") {
+          bossAlive = true;
+          if (e.alerted) alertedNear += 2;
+        } else if (e.alerted && Math.hypot(e.x - p.x, e.y - p.y) < 13.0) {
+          alertedNear++;
+        }
+      }
+      const ba = state.level.bossArena;
+      const inBossRoom = bossAlive && (!ba || (p.x >= ba.x1 && p.x <= ba.x2 && p.y >= ba.y1 && p.y <= ba.y2));
+      const combat = Math.min(1.0, 0.22 + alertedNear * 0.26 + (p.muzzleFlash > 0 ? 0.25 : 0));
+      window.SectorAudio.setCombatIntensity(combat, inBossRoom);
+
       // Nachrichten-Ticker
       for (let i = state.messages.length - 1; i >= 0; i--) {
         state.messages[i].timer -= dt;
         if (state.messages[i].timer <= 0) state.messages.splice(i, 1);
       }
-      if (state.dukeLineTimer > 0) state.dukeLineTimer -= dt;
+      if (state.sectorLineTimer > 0) state.sectorLineTimer -= dt;
 
       rebuildRenderSprites();
     }
@@ -1605,6 +2421,9 @@ window.DukeGame = (function () {
       switchWeapon,
       toggleMap() {
         if (state) state.showMap = !state.showMap;
+      },
+      addSystemMessage(text, color, duration) {
+        if (state) addMessage(text, color, duration);
       },
       cycleWeapon(dir) {
         if (!state) return;

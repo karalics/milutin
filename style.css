@@ -130,11 +130,43 @@ html, body {
   text-shadow: 2px 2px 0 #000;
 }
 
-.duke-quote {
+.sector-quote {
   font-size: clamp(10px, 1.35vw, 13px);
   font-style: italic;
   color: #ffd37a;
   text-shadow: 1px 1px 0 #000;
+}
+
+.level-selector {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 2px 0;
+}
+
+.btn-level {
+  background: linear-gradient(180deg, #201c2b, #14111c);
+  color: #cfc6b2;
+  border-color: #4d445e;
+  padding: 5px 11px;
+}
+
+.btn-level:hover {
+  background: linear-gradient(180deg, #2d273b, #1b1726);
+  border-color: #9e91b5;
+}
+
+.btn-level-active {
+  background: linear-gradient(180deg, #0f3a4a, #0a222d);
+  color: #8ef7ff;
+  border-color: #5ef2ff;
+  box-shadow: 0 0 10px rgba(94, 242, 255, 0.35);
+}
+
+.btn-level-active:hover {
+  background: linear-gradient(180deg, #134b5e, #0d2d3a);
+  border-color: #a8faff;
 }
 
 .menu-actions {
@@ -143,6 +175,13 @@ html, body {
   justify-content: center;
   gap: 8px;
   margin: 4px 0;
+}
+
+.perf-info {
+  font-size: clamp(9px, 1.15vw, 11px);
+  letter-spacing: 0.8px;
+  color: #9cb8c9;
+  text-shadow: 1px 1px 0 #000;
 }
 
 button {

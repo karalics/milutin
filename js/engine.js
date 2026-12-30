@@ -1,35 +1,197 @@
-// Hochwertige 2.5D Raycasting-Engine im Build-Engine / Duke Nukem 3D Stil
-// 480x216 Renderauflösung, 128x128-Texturen, Emissive-Neon, Dynamic Point Lights
-// mit 2D-Schlagschattenwurf, Ecken-AO, Wand-Boden-Kontaktschatten & dynamische Bodenschatten
-window.DukeEngine = (function () {
+// Hochwertige 2.5D Raycasting-Engine im Build-Engine / Sector 3D Stil
+// Optimierte Software-Raycasting-Engine: Static-Light-Cache, überdruckfreies Floor/Ceiling-Casting,
+// Zero-GC-Pixel-Loop und dynamische Auto-Resolution (320x144 bis 640x288 auf 640x360 Canvas)
+window.SectorEngine = (function () {
   const VIEW_W = 640;
   const VIEW_H = 288;
   const HUD_H = 72;
   const CANVAS_H = VIEW_H + HUD_H; // 360
+  const FOV_SCALE = 0.72;
+  const INV_255 = 1 / 255;
 
-  const RW = 480;
-  const RH = 216;
-  const SUB = 3; // 3x3 Sub-Zellen pro Map-Zelle für die Dynamic Lightmap
+  const RES_PRESETS = [
+    { id: "legacy", label: "RETRO",  rw: 320, rh: 144 },
+    { id: "low",    label: "LOW",    rw: 400, rh: 180 },
+    { id: "medium", label: "MITTEL", rw: 480, rh: 216 },
+    { id: "high",   label: "HOCH",   rw: 640, rh: 288 }
+  ];
+  const RES_MODES = ["auto", "high", "medium", "low", "legacy"];
+  const MAX_DYN_LIGHTS = 12;
+  const STATIC_LIGHT_RANGE_BONUS = 16;
 
   function createRenderer(canvas, tex) {
     const ctx = canvas.getContext("2d");
     ctx.imageSmoothingEnabled = false;
 
-    const viewCanvas = document.createElement("canvas");
-    viewCanvas.width = RW;
-    viewCanvas.height = RH;
-    const viewCtx = viewCanvas.getContext("2d");
-    viewCtx.imageSmoothingEnabled = false;
-    const frameImg = viewCtx.createImageData(RW, RH);
-    const pixels = frameImg.data;
-    const zBuffer = new Float32Array(RW);
+    // Render-Auflösung & Auto-Resolution-Zustand
+    let resMode = "auto";
+    let autoTier = 3; // Startet scharf auf 640x288 und regelt bei Bedarf automatisch herunter
+    let activeTier = 3;
+    let RW = RES_PRESETS[activeTier].rw;
+    let RH = RES_PRESETS[activeTier].rh;
 
-    // Dynamic Lightmap Puffer (wird dynamisch an Levelgröße angepasst)
+    const viewCanvas = document.createElement("canvas");
+    const viewCtx = viewCanvas.getContext("2d", { willReadFrequently: true });
+    viewCtx.imageSmoothingEnabled = false;
+    let frameImg = null;
+    let pixels = null;
+    let zBuffer = null;
+    let wallTop = null;
+    let wallBot = null;
+    let wallDist = null;
+    let wallTexX = null;
+    let wallTileId = null;
+    let wallMapX = null;
+    let wallMapY = null;
+    let wallSide = null;
+    let wallLineH = null;
+    let wallOrigStart = null;
+    let wallDrawStart = null;
+    let wallDrawEnd = null;
+
+    function allocateRenderBuffers(w, h) {
+      RW = w;
+      RH = h;
+      viewCanvas.width = RW;
+      viewCanvas.height = RH;
+      frameImg = viewCtx.createImageData(RW, RH);
+      pixels = frameImg.data;
+      zBuffer = new Float32Array(RW);
+      wallTop = new Int16Array(RW);
+      wallBot = new Int16Array(RW);
+      wallDist = new Float32Array(RW);
+      wallTexX = new Int32Array(RW);
+      wallTileId = new Int16Array(RW);
+      wallMapX = new Int16Array(RW);
+      wallMapY = new Int16Array(RW);
+      wallSide = new Uint8Array(RW);
+      wallLineH = new Int32Array(RW);
+      wallOrigStart = new Int32Array(RW);
+      wallDrawStart = new Int32Array(RW);
+      wallDrawEnd = new Int32Array(RW);
+    }
+    allocateRenderBuffers(RW, RH);
+
+    // Auto-Resolution FPS-Messung mit Hysterese
+    let avgFrameMs = 16.67;
+    let lastFps = 60;
+    let warmupFrames = 0;
+    let evalCount = 0;
+    let slowFrames = 0;
+    let fastStreak = 0;
+    let upgradeCooldown = 0;
+    let onAutoResChange = null;
+
+    function setTier(newTier, fromAuto) {
+      const clamped = Math.max(0, Math.min(RES_PRESETS.length - 1, newTier));
+      if (clamped === activeTier) return;
+      activeTier = clamped;
+      const preset = RES_PRESETS[activeTier];
+      allocateRenderBuffers(preset.rw, preset.rh);
+      warmupFrames = 12;
+      evalCount = 0;
+      slowFrames = 0;
+      if (fromAuto && typeof onAutoResChange === "function") {
+        onAutoResChange(preset);
+      }
+    }
+
+    function recordFrameTime(dtMs) {
+      if (!dtMs || dtMs <= 0 || dtMs > 120) return;
+      avgFrameMs = avgFrameMs * 0.9 + dtMs * 0.1;
+      lastFps = Math.round(1000 / Math.max(1, avgFrameMs));
+
+      if (resMode !== "auto") return;
+      if (warmupFrames < 32) {
+        warmupFrames++;
+        return;
+      }
+      if (upgradeCooldown > 0) upgradeCooldown--;
+
+      evalCount++;
+      if (dtMs > 25.0) slowFrames++;
+
+      if (evalCount >= 36) {
+        const slowRatio = slowFrames / evalCount;
+        if (avgFrameMs > 23.0 || slowRatio > 0.32) {
+          fastStreak = 0;
+          if (autoTier > 0) {
+            autoTier--;
+            setTier(autoTier, true);
+            upgradeCooldown = 180;
+          }
+        } else if (avgFrameMs < 16.8 && slowRatio < 0.03) {
+          fastStreak += evalCount;
+          if (autoTier < RES_PRESETS.length - 1 && upgradeCooldown <= 0 && fastStreak >= 180) {
+            autoTier++;
+            setTier(autoTier, true);
+            fastStreak = 0;
+            upgradeCooldown = 150;
+          }
+        } else {
+          fastStreak = 0;
+        }
+        evalCount = 0;
+        slowFrames = 0;
+      }
+    }
+
+    function setResMode(mode) {
+      if (RES_MODES.indexOf(mode) === -1) return;
+      resMode = mode;
+      fastStreak = 0;
+      evalCount = 0;
+      slowFrames = 0;
+      if (mode === "auto") {
+        avgFrameMs = 16.67;
+        warmupFrames = 0;
+        upgradeCooldown = 0;
+        setTier(autoTier, false);
+      } else {
+        const idx = RES_PRESETS.findIndex((p) => p.id === mode);
+        if (idx >= 0) setTier(idx, false);
+      }
+    }
+
+    function cycleResMode() {
+      const idx = RES_MODES.indexOf(resMode);
+      const next = RES_MODES[(idx + 1) % RES_MODES.length];
+      setResMode(next);
+      return getResInfo();
+    }
+
+    function getResInfo() {
+      const p = RES_PRESETS[activeTier];
+      return {
+        mode: resMode,
+        tier: activeTier,
+        label: p.label,
+        rw: RW,
+        rh: RH,
+        fps: lastFps
+      };
+    }
+
+    // ==================== LEVEL- & LICHT-CACHE ====================
+    const SUB = 3; // 3x3 Sub-Zellen pro Map-Zelle für die Dynamic Lightmap
+    let cachedLevel = null;
+    let cachedDoorMask = -1;
     let lightSubW = 72;
     let lightSubH = 66;
     let dynR = new Float32Array(lightSubW * lightSubH);
     let dynG = new Float32Array(lightSubW * lightSubH);
     let dynB = new Float32Array(lightSubW * lightSubH);
+
+    let opaqueGrid = null;
+    let doorGrid = null;
+    let floorEdgeMask = null;
+    let cellTintR = null;
+    let cellTintG = null;
+    let cellTintB = null;
+    let floorTexArr = null;
+    let ceilTexArr = null;
+    let wallTexArr = null;
+    let staticLightCache = [];
 
     // Vorberechnete Vignette
     const vignetteCanvas = document.createElement("canvas");
@@ -38,8 +200,8 @@ window.DukeEngine = (function () {
     {
       const vctx = vignetteCanvas.getContext("2d");
       const vg = vctx.createRadialGradient(
-        VIEW_W * 0.5, VIEW_H * 0.5, VIEW_W * 0.28,
-        VIEW_W * 0.5, VIEW_H * 0.5, VIEW_W * 0.62
+        VIEW_W * 0.5, VIEW_H * 0.5, VIEW_H * 0.28,
+        VIEW_W * 0.5, VIEW_H * 0.5, VIEW_H * 0.62
       );
       vg.addColorStop(0, "rgba(0, 0, 0, 0)");
       vg.addColorStop(0.75, "rgba(0, 0, 0, 0.14)");
@@ -52,47 +214,33 @@ window.DukeEngine = (function () {
       if (tileId === 8) return tex.walls.door_normal;
       if (tileId === 9) return tex.walls.door_blue;
       if (tileId === 10) return tex.walls.door_secret;
+      if (tileId === 16) return tex.walls.door_red;
       return tex.walls[tileId] || tex.walls[1];
     }
 
-    function findDoorAt(doors, x, y) {
+    function computeDoorMask(level) {
+      const doors = level.doors;
+      let mask = 0;
       for (let i = 0; i < doors.length; i++) {
-        if (doors[i].x === x && doors[i].y === y) return doors[i];
+        if (doors[i].open >= 0.85) mask |= (1 << i);
       }
-      return null;
+      return mask;
     }
 
-    function ensureLightGrid(mapW, mapH) {
-      const needW = mapW * SUB;
-      const needH = mapH * SUB;
-      if (needW !== lightSubW || needH !== lightSubH) {
-        lightSubW = needW;
-        lightSubH = needH;
-        dynR = new Float32Array(lightSubW * lightSubH);
-        dynG = new Float32Array(lightSubW * lightSubH);
-        dynB = new Float32Array(lightSubW * lightSubH);
-      }
-    }
-
-    function isCellOpaqueForLight(level, cx, cy) {
+    function isOpaqueFast(level, cx, cy) {
       if (cx < 0 || cy < 0 || cx >= level.mapW || cy >= level.mapH) return true;
-      const c = level.grid[cy][cx];
-      if (c === 0) return false;
-      if (c === 8 || c === 9 || c === 10) {
-        const d = findDoorAt(level.doors, cx, cy);
-        return !(d && d.open >= 0.85);
-      }
-      return true;
+      return opaqueGrid[cy * level.mapW + cx] !== 0;
     }
 
-    // Schneller 2D-Sichttest für Schlagschatten (verhindert Licht durch Wände/Säulen)
-    function hasLightLOS(level, x1, y1, x2, y2, targetCellX, targetCellY) {
+    function hasLightLOSFast(level, x1, y1, x2, y2, targetCellX, targetCellY) {
       const dx = x2 - x1;
       const dy = y2 - y1;
       const dist = Math.hypot(dx, dy);
       if (dist < 0.25) return true;
-      const steps = Math.ceil(dist * 3.2);
+      const steps = Math.ceil(dist * 3.0);
       const invSteps = 1 / steps;
+      const mapW = level.mapW;
+      const mapH = level.mapH;
       let cx = x1;
       let cy = y1;
       const sx = dx * invSteps;
@@ -103,35 +251,269 @@ window.DukeEngine = (function () {
         const gx = Math.floor(cx);
         const gy = Math.floor(cy);
         if (gx === targetCellX && gy === targetCellY) return true;
-        if (isCellOpaqueForLight(level, gx, gy)) return false;
+        if (gx < 0 || gy < 0 || gx >= mapW || gy >= mapH) return false;
+        if (opaqueGrid[gy * mapW + gx] !== 0) return false;
       }
       return true;
     }
 
-    // ==================== DYNAMIC LIGHTMAP MIT 2D-SCHLAGSCHATTENWERF ====================
+    function buildStaticLightInfluence(level, l) {
+      const rad = l.radius;
+      const radSq = rad * rad;
+      const mapW = level.mapW;
+      const mapH = level.mapH;
+      const invSub = 1 / SUB;
+      const minSx = Math.max(0, Math.floor((l.x - rad) * SUB));
+      const maxSx = Math.min(lightSubW - 1, Math.ceil((l.x + rad) * SUB));
+      const minSy = Math.max(0, Math.floor((l.y - rad) * SUB));
+      const maxSy = Math.min(lightSubH - 1, Math.ceil((l.y + rad) * SUB));
+      const cap = Math.max(16, (maxSx - minSx + 1) * (maxSy - minSy + 1));
+      const indices = new Uint16Array(cap);
+      const weights = new Float32Array(cap);
+      let len = 0;
+
+      for (let sy = minSy; sy <= maxSy; sy++) {
+        const wy = (sy + 0.5) * invSub;
+        const gy = Math.floor(wy);
+        if (gy < 0 || gy >= mapH) continue;
+        const rowOff = sy * lightSubW;
+        const dy = wy - l.y;
+        const dySq = dy * dy;
+
+        for (let sx = minSx; sx <= maxSx; sx++) {
+          const wx = (sx + 0.5) * invSub;
+          const dx = wx - l.x;
+          const dSq = dx * dx + dySq;
+          if (dSq >= radSq) continue;
+
+          const gx = Math.floor(wx);
+          if (gx < 0 || gx >= mapW) continue;
+          if (opaqueGrid[gy * mapW + gx] !== 0) continue;
+          if (!hasLightLOSFast(level, l.x, l.y, wx, wy, gx, gy)) continue;
+
+          const dist = Math.sqrt(dSq);
+          const falloff = 1 - dist / rad;
+          indices[len] = rowOff + sx;
+          weights[len] = falloff * falloff;
+          len++;
+        }
+      }
+      return { indices, weights, len };
+    }
+
+    function ensureLevelCache(level) {
+      const mapW = level.mapW;
+      const mapH = level.mapH;
+      const doorMask = computeDoorMask(level);
+      const levelChanged = (level !== cachedLevel);
+
+      if (!levelChanged && doorMask === cachedDoorMask) return;
+
+      const totalCells = mapW * mapH;
+      if (levelChanged || !opaqueGrid || opaqueGrid.length !== totalCells) {
+        cachedLevel = level;
+        cachedDoorMask = -1;
+
+        lightSubW = mapW * SUB;
+        lightSubH = mapH * SUB;
+        dynR = new Float32Array(lightSubW * lightSubH);
+        dynG = new Float32Array(lightSubW * lightSubH);
+        dynB = new Float32Array(lightSubW * lightSubH);
+
+        opaqueGrid = new Uint8Array(totalCells);
+        doorGrid = new Array(totalCells);
+        floorEdgeMask = new Uint8Array(totalCells);
+        cellTintR = new Float32Array(totalCells);
+        cellTintG = new Float32Array(totalCells);
+        cellTintB = new Float32Array(totalCells);
+        floorTexArr = new Array(totalCells);
+        ceilTexArr = new Array(totalCells);
+        wallTexArr = new Array(totalCells);
+
+        // Türen-Lookup einmalig aufbauen
+        doorGrid.fill(null);
+        for (let i = 0; i < level.doors.length; i++) {
+          const d = level.doors[i];
+          doorGrid[d.y * mapW + d.x] = d;
+        }
+
+        // Textur-Pointer pro Zelle einmalig auflösen
+        const grid = level.grid;
+        const floorMap = level.floorMap;
+        const ceilMap = level.ceilMap;
+        for (let cy = 0; cy < mapH; cy++) {
+          const row = cy * mapW;
+          for (let cx = 0; cx < mapW; cx++) {
+            const idx = row + cx;
+            floorTexArr[idx] = tex.floors[floorMap[cy][cx]] || tex.floors[0];
+            ceilTexArr[idx] = tex.floors[ceilMap[cy][cx] === 1 ? "ceil1" : "ceil0"];
+            wallTexArr[idx] = grid[cy][cx] > 0 ? getWallBuffer(grid[cy][cx]) : null;
+          }
+        }
+      }
+
+      cachedDoorMask = doorMask;
+
+      // Opaque-Grid für Licht & AO aktualisieren (ändert sich nur bei Tür-Öffnen/Schließen)
+      const grid = level.grid;
+      for (let cy = 0; cy < mapH; cy++) {
+        const row = cy * mapW;
+        for (let cx = 0; cx < mapW; cx++) {
+          const idx = row + cx;
+          const c = grid[cy][cx];
+          if (c === 0) {
+            opaqueGrid[idx] = 0;
+          } else if (c === 8 || c === 9 || c === 10) {
+            const d = doorGrid[idx];
+            opaqueGrid[idx] = (d && d.open >= 0.85) ? 0 : 1;
+          } else {
+            opaqueGrid[idx] = 1;
+          }
+        }
+      }
+
+      // Wall-Foot-AO Bitmaske pro freier Bodenzelle vorberechnen (1=L, 2=R, 4=O, 8=U)
+      for (let cy = 0; cy < mapH; cy++) {
+        const row = cy * mapW;
+        for (let cx = 0; cx < mapW; cx++) {
+          const idx = row + cx;
+          if (grid[cy][cx] !== 0) {
+            floorEdgeMask[idx] = 0;
+            continue;
+          }
+          let m = 0;
+          if (isOpaqueFast(level, cx - 1, cy)) m |= 1;
+          if (isOpaqueFast(level, cx + 1, cy)) m |= 2;
+          if (isOpaqueFast(level, cx, cy - 1)) m |= 4;
+          if (isOpaqueFast(level, cx, cy + 1)) m |= 8;
+          floorEdgeMask[idx] = m;
+        }
+      }
+
+      // Statische Raumlichter samt 2D-Schlagschatten nur bei Level- oder Türänderung vorberechnen
+      const statics = level.staticLights || [];
+      staticLightCache = new Array(statics.length);
+      for (let i = 0; i < statics.length; i++) {
+        staticLightCache[i] = buildStaticLightInfluence(level, statics[i]);
+      }
+    }
+
+    // Einmal pro Frame (für alle Zellen): Sektor-Farbstimmung levelabhängig ohne Allokationen!
+    function updateSectorTintGrid(level) {
+      const mapW = level.mapW;
+      const mapH = level.mapH;
+      const alarm = level.alarmActive;
+      const alarmR = alarm ? 1.02 + (0.5 + 0.5 * Math.sin(level.time * 5.2)) * 0.12 : 1.02;
+
+      if (level.id === 2) {
+        // E1L2: ALIEN REACTOR — eigene farbliche Raumstimmung für das große 34x32-Level
+        for (let cy = 0; cy < mapH; cy++) {
+          const row = cy * mapW;
+          for (let cx = 0; cx < mapW; cx++) {
+            const idx = row + cx;
+            if (cx >= 23 && cy <= 11) {
+              // Alien Reactor Dom: violett-cyan, bei Alarm/Wutphase bedrohlich rot pulsierend!
+              if (alarm) { cellTintR[idx] = 1.08; cellTintG[idx] = 0.90; cellTintB[idx] = 1.12; }
+              else { cellTintR[idx] = 1.14; cellTintG[idx] = 0.88; cellTintB[idx] = 0.94; }
+            } else if (cx <= 13 && cy <= 10) {
+              // NW-Forschungsreaktor: kühles Reaktor-Grün
+              cellTintR[idx] = 0.90; cellTintG[idx] = 1.08; cellTintB[idx] = 1.0;
+            } else if (cx >= 15 && cy >= 24) {
+              // Südost-Kühlwerk / Toxic-Labor: leicht giftgrünlich
+              cellTintR[idx] = 0.94; cellTintG[idx] = 1.07; cellTintB[idx] = 0.96;
+            } else if (cx >= 14 && cy >= 11 && cy <= 23 && alarm) {
+              // Sicherheits-HQ & Ost-Tresor bei aktivem Alarm
+              cellTintR[idx] = alarmR; cellTintG[idx] = 0.94; cellTintB[idx] = 0.94;
+            } else if (cx <= 13 && cy >= 12 && cy <= 23) {
+              // Riesige Turbinenhalle: kühles Stahlblau
+              cellTintR[idx] = 0.96; cellTintG[idx] = 1.01; cellTintB[idx] = 1.05;
+            } else {
+              cellTintR[idx] = 1.02; cellTintG[idx] = 1.0; cellTintB[idx] = 0.99;
+            }
+          }
+        }
+        return;
+      }
+
+      // E1L1: TOXIC DEPOT Sektoren
+      for (let cy = 0; cy < mapH; cy++) {
+        const row = cy * mapW;
+        for (let cx = 0; cx < mapW; cx++) {
+          const idx = row + cx;
+          if (cy >= 17 && cx <= 7) {
+            cellTintR[idx] = 1.02; cellTintG[idx] = 0.95; cellTintB[idx] = 1.05;
+          } else if (cy <= 6 && cx <= 12) {
+            cellTintR[idx] = 0.94; cellTintG[idx] = 1.05; cellTintB[idx] = 0.97;
+          } else if (cx >= 12 && alarm) {
+            cellTintR[idx] = alarmR; cellTintG[idx] = 0.94; cellTintB[idx] = 0.94;
+          } else {
+            cellTintR[idx] = 1.02; cellTintG[idx] = 1.0; cellTintB[idx] = 0.98;
+          }
+        }
+      }
+    }
+
+    // ==================== DYNAMIC LIGHTMAP (STATIC CACHE + DYNAMIC BLITZE) ====================
+    const dynLightBuf = [];
+
     function buildDynamicLightGrid(level, player, dynamicLights) {
-      ensureLightGrid(level.mapW, level.mapH);
+      ensureLevelCache(level);
       dynR.fill(0);
       dynG.fill(0);
       dynB.fill(0);
 
       if (!dynamicLights || !dynamicLights.length) return;
 
-      // Lichter nach Relevanz (Nähe zum Spieler) sortieren, max. 16 verarbeiten für konstante 60 FPS
-      const relevant = [];
+      dynLightBuf.length = 0;
+      const px = player.x;
+      const py = player.y;
+      const staticCount = staticLightCache.length;
+
       for (let i = 0; i < dynamicLights.length; i++) {
         const l = dynamicLights[i];
-        const d = Math.hypot(l.x - player.x, l.y - player.y);
-        if (d < 16 + l.radius) {
-          relevant.push({ l, score: d - l.intensity * 2.2 });
+        const dx = l.x - px;
+        const dy = l.y - py;
+        const dSq = dx * dx + dy * dy;
+        const maxR = STATIC_LIGHT_RANGE_BONUS + l.radius;
+        if (dSq >= maxR * maxR) continue;
+
+        // Statische Raumlichter: vorberechnete Gewichte ohne LOS-Ray-Marching anwenden!
+        if (l.staticIdx !== undefined && l.staticIdx >= 0 && l.staticIdx < staticCount) {
+          const sc = staticLightCache[l.staticIdx];
+          if (sc) {
+            const inten = l.intensity;
+            const lr = l.r * inten;
+            const lg = l.g * inten;
+            const lb = l.b * inten;
+            const indices = sc.indices;
+            const weights = sc.weights;
+            const len = sc.len;
+            for (let k = 0; k < len; k++) {
+              const idx = indices[k];
+              const w = weights[k];
+              dynR[idx] += lr * w;
+              dynG[idx] += lg * w;
+              dynB[idx] += lb * w;
+            }
+            continue;
+          }
         }
+
+        // Bewegliche / dynamische Lichtquellen (Mündungsfeuer, Explosionen, Projektile, Jukebox)
+        const d = Math.sqrt(dSq);
+        dynLightBuf.push({ l, score: d - l.intensity * 2.2 });
       }
-      relevant.sort((a, b) => a.score - b.score);
-      const count = Math.min(16, relevant.length);
+
+      if (!dynLightBuf.length) return;
+
+      dynLightBuf.sort((a, b) => a.score - b.score);
+      const count = Math.min(MAX_DYN_LIGHTS, dynLightBuf.length);
+      const mapW = level.mapW;
+      const mapH = level.mapH;
       const invSub = 1 / SUB;
 
       for (let i = 0; i < count; i++) {
-        const l = relevant[i].l;
+        const l = dynLightBuf[i].l;
         const rad = l.radius;
         const radSq = rad * rad;
         const inten = l.intensity;
@@ -147,6 +529,7 @@ window.DukeEngine = (function () {
         for (let sy = minSy; sy <= maxSy; sy++) {
           const wy = (sy + 0.5) * invSub;
           const gy = Math.floor(wy);
+          if (gy < 0 || gy >= mapH) continue;
           const rowOff = sy * lightSubW;
           const dy = wy - l.y;
           const dySq = dy * dy;
@@ -158,11 +541,9 @@ window.DukeEngine = (function () {
             if (dSq >= radSq) continue;
 
             const gx = Math.floor(wx);
-            // Keine Beleuchtung tief innerhalb massiver Wände
-            if (level.grid[gy][gx] > 0) continue;
-
-            // Echter 2D-Schlagschattenwurf: blockiert Wand oder Säule das Licht?
-            if (!hasLightLOS(level, l.x, l.y, wx, wy, gx, gy)) continue;
+            if (gx < 0 || gx >= mapW) continue;
+            if (opaqueGrid[gy * mapW + gx] !== 0) continue;
+            if (!hasLightLOSFast(level, l.x, l.y, wx, wy, gx, gy)) continue;
 
             const dist = Math.sqrt(dSq);
             const falloff = 1 - dist / rad;
@@ -176,10 +557,9 @@ window.DukeEngine = (function () {
       }
     }
 
-    // Hilfsfunktion: Dynamisches Licht an Weltposition abfragen
     function sampleDynLight(wx, wy, out) {
-      const sx = Math.floor(wx * SUB);
-      const sy = Math.floor(wy * SUB);
+      const sx = (wx * SUB) | 0;
+      const sy = (wy * SUB) | 0;
       if (sx < 0 || sy < 0 || sx >= lightSubW || sy >= lightSubH) {
         out[0] = 0; out[1] = 0; out[2] = 0;
         return;
@@ -190,157 +570,13 @@ window.DukeEngine = (function () {
       out[2] = dynB[idx];
     }
 
-    // Sektor-Grundstimmung (dezent, da echte dynamische Raumlichter jetzt die Hauptarbeit leisten)
-    function getSectorTint(cellX, cellY, alarmActive, time) {
-      if (cellY >= 17 && cellX <= 7) return [1.02, 0.95, 1.05];
-      if (cellY <= 6 && cellX <= 12) return [0.94, 1.05, 0.97];
-      if (cellX >= 12 && alarmActive) {
-        const redPulse = 0.5 + 0.5 * Math.sin(time * 5.2);
-        return [1.02 + redPulse * 0.12, 0.94, 0.94];
-      }
-      return [1.02, 1.0, 0.98];
-    }
-
-    // ==================== BODEN- & DECKEN-RENDERING (MIT DYNAMIC LIGHTS + WALL-FOOT AO) ====================
-    function renderFloorAndCeiling(level, player, horizon, flashBoost) {
+    // ==================== SCHRITT 1: 1D-DDA WAND-RAYCASTING (FÜR OVERDRAW-FREIES BODEN/DECKE) ====================
+    function castWalls(level, player, dirX, dirY, planeX, planeY, horizon) {
       const posX = player.x;
       const posY = player.y;
-      const dirX = Math.cos(player.dir);
-      const dirY = Math.sin(player.dir);
-      const fovScale = 0.72;
-      const planeX = -dirY * fovScale;
-      const planeY = dirX * fovScale;
-
-      const leftRayX = dirX - planeX;
-      const leftRayY = dirY - planeY;
-      const rightRayX = dirX + planeX;
-      const rightRayY = dirY + planeY;
-
-      const posZ = 0.5 * RH + (player.z - 0.5) * RH;
       const mapW = level.mapW;
       const mapH = level.mapH;
       const grid = level.grid;
-      const floorMap = level.floorMap;
-      const ceilMap = level.ceilMap;
-      const lightMap = level.lightMap;
-      const time = level.time;
-
-      for (let y = 0; y < RH; y++) {
-        const isFloor = y >= horizon;
-        const p = isFloor ? (y - horizon) : (horizon - y);
-        const pClamped = Math.max(1, p);
-        const rowDist = posZ / pClamped;
-        const clampedDist = Math.min(rowDist, 22.0);
-
-        // Dezente Grundhelligkeit (Ambient), damit dynamische Lichter richtig zur Geltung kommen!
-        let baseShade = Math.max(0.16, Math.min(0.95, 1.24 - clampedDist * 0.082));
-        baseShade = Math.min(1.0, baseShade + flashBoost * 0.25);
-
-        const floorStepX = (clampedDist * (rightRayX - leftRayX)) / RW;
-        const floorStepY = (clampedDist * (rightRayY - leftRayY)) / RW;
-        let floorX = posX + clampedDist * leftRayX;
-        let floorY = posY + clampedDist * leftRayY;
-
-        const rowOffset = y * RW * 4;
-        const currentDistShade = baseShade;
-
-        for (let x = 0; x < RW; x++) {
-          const cellX = Math.floor(floorX);
-          const cellY = Math.floor(floorY);
-
-          let r, g, b;
-          if (cellX < 0 || cellX >= mapW || cellY < 0 || cellY >= mapH) {
-            r = 10; g = 9; b = 14;
-          } else {
-            const localLight = lightMap[cellY][cellX];
-            const texBuf = isFloor
-              ? (tex.floors[floorMap[cellY][cellX]] || tex.floors[0])
-              : (tex.floors[ceilMap[cellY][cellX] === 1 ? "ceil1" : "ceil0"]);
-
-            const fx = floorX - cellX;
-            const fy = floorY - cellY;
-            const tx = (fx * 128) & 127;
-            const ty = (fy * 128) & 127;
-            const texPixIdx = (ty << 7) | tx;
-            const tIdx = texPixIdx << 2;
-            const td = texBuf.data;
-
-            const isEmissive = !isFloor && texBuf.emissive && texBuf.emissive[texPixIdx] > 0;
-
-            // Dynamic Lightmap in O(1) auslesen (inkl. Schlagschatten!)
-            const subX = (floorX * SUB) | 0;
-            const subY = (floorY * SUB) | 0;
-            let dr = 0, dg = 0, db = 0;
-            if (subX >= 0 && subX < lightSubW && subY >= 0 && subY < lightSubH) {
-              const lIdx = subY * lightSubW + subX;
-              dr = dynR[lIdx];
-              dg = dynG[lIdx];
-              db = dynB[lIdx];
-            }
-
-            // Wall-Foot Ambient Occlusion auf dem Boden (weicher Kontaktschatten an Wänden!)
-            let wallFootAO = 1.0;
-            if (isFloor && clampedDist < 14) {
-              if (grid[cellY][cellX] === 0) {
-                if (fx < 0.24 && isCellOpaqueForLight(level, cellX - 1, cellY)) {
-                  wallFootAO *= 0.56 + (fx / 0.24) * 0.44;
-                } else if (fx > 0.76 && isCellOpaqueForLight(level, cellX + 1, cellY)) {
-                  wallFootAO *= 0.56 + ((1 - fx) / 0.24) * 0.44;
-                }
-                if (fy < 0.24 && isCellOpaqueForLight(level, cellX, cellY - 1)) {
-                  wallFootAO *= 0.56 + (fy / 0.24) * 0.44;
-                } else if (fy > 0.76 && isCellOpaqueForLight(level, cellX, cellY + 1)) {
-                  wallFootAO *= 0.56 + ((1 - fy) / 0.24) * 0.44;
-                }
-              }
-            }
-
-            const tint = getSectorTint(cellX, cellY, level.alarmActive, time);
-            const f = currentDistShade * localLight * wallFootAO;
-            const dynFactor = isFloor ? 0.92 : 0.65;
-            const fogFade = Math.max(0.25, 1.0 - clampedDist * 0.045);
-
-            if (isEmissive) {
-              r = Math.min(255, td[tIdx] * 1.14);
-              g = Math.min(255, td[tIdx + 1] * 1.14);
-              b = Math.min(255, td[tIdx + 2] * 1.14);
-            } else {
-              r = Math.min(255, td[tIdx] * f * tint[0] + td[tIdx] * (dr / 255) * dynFactor * fogFade + dr * 0.16 * fogFade + flashBoost * 42);
-              g = Math.min(255, td[tIdx + 1] * f * tint[1] + td[tIdx + 1] * (dg / 255) * dynFactor * fogFade + dg * 0.16 * fogFade + flashBoost * 26);
-              b = Math.min(255, td[tIdx + 2] * f * tint[2] + td[tIdx + 2] * (db / 255) * dynFactor * fogFade + db * 0.16 * fogFade + flashBoost * 10);
-            }
-          }
-
-          const pIdx = rowOffset + (x << 2);
-          pixels[pIdx] = r;
-          pixels[pIdx + 1] = g;
-          pixels[pIdx + 2] = b;
-          pixels[pIdx + 3] = 255;
-
-          floorX += floorStepX;
-          floorY += floorStepY;
-        }
-      }
-    }
-
-    // ==================== WAND- & TÜREN-RAYCASTER (MIT 3D-DYNAMIC-LIGHTS + ECKEN-AO) ====================
-    function renderWalls(level, player, horizon, flashBoost) {
-      const posX = player.x;
-      const posY = player.y;
-      const dirX = Math.cos(player.dir);
-      const dirY = Math.sin(player.dir);
-      const fovScale = 0.72;
-      const planeX = -dirY * fovScale;
-      const planeY = dirX * fovScale;
-
-      const mapW = level.mapW;
-      const mapH = level.mapH;
-      const grid = level.grid;
-      const doors = level.doors;
-      const lightMap = level.lightMap;
-      const time = level.time;
-      const neonPulse = 0.94 + 0.08 * Math.sin(time * 3.8);
-      const wallLightSample = [0, 0, 0];
 
       for (let x = 0; x < RW; x++) {
         const cameraX = (2 * x) / RW - 1;
@@ -397,8 +633,8 @@ window.DukeEngine = (function () {
 
           const cell = grid[mapY][mapX];
           if (cell > 0) {
-            if (cell === 8 || cell === 9 || cell === 10) {
-              const door = findDoorAt(doors, mapX, mapY);
+            if (cell === 8 || cell === 9 || cell === 10 || cell === 16) {
+              const door = doorGrid[mapY * mapW + mapX];
               if (door && door.open >= 0.99) continue;
 
               const dDist = side === 0
@@ -410,11 +646,14 @@ window.DukeEngine = (function () {
               const openAmt = door ? door.open : 0;
               if (wallX < openAmt) continue;
 
+              const doorBuf = wallTexArr[mapY * mapW + mapX] || getWallBuffer(cell);
+              const texSize = doorBuf ? doorBuf.size : 256;
+              const texMask = doorBuf ? doorBuf.mask : 255;
               const shiftedX = wallX - openAmt;
               perpWallDist = Math.max(0.08, dDist);
-              texX = Math.floor(Math.min(0.999, Math.max(0, shiftedX)) * 128);
+              texX = Math.floor(Math.min(0.999, Math.max(0, shiftedX)) * texSize) & texMask;
               if ((side === 0 && rayDirX < 0) || (side === 1 && rayDirY > 0)) {
-                texX = 127 - texX;
+                texX = texMask - texX;
               }
               tileId = cell;
               hit = true;
@@ -430,9 +669,12 @@ window.DukeEngine = (function () {
               );
               let wallX = side === 0 ? (posY + perpWallDist * rayDirY) : (posX + perpWallDist * rayDirX);
               wallX -= Math.floor(wallX);
-              texX = Math.floor(wallX * 128);
+              const tBuf = wallTexArr[mapY * mapW + mapX];
+              const texSize = tBuf ? tBuf.size : 256;
+              const texMask = tBuf ? tBuf.mask : 255;
+              texX = Math.floor(wallX * texSize) & texMask;
               if ((side === 0 && rayDirX < 0) || (side === 1 && rayDirY > 0)) {
-                texX = 127 - texX;
+                texX = texMask - texX;
               }
               break;
             }
@@ -441,86 +683,319 @@ window.DukeEngine = (function () {
 
         if (!hit) {
           zBuffer[x] = 999;
+          wallTop[x] = RH;
+          wallBot[x] = -1;
           continue;
         }
 
         zBuffer[x] = perpWallDist;
-
         const lineHeight = Math.abs(Math.floor(RH / perpWallDist));
-        let drawStart = Math.floor(horizon - lineHeight * (1.0 - player.z));
-        let drawEnd = Math.floor(horizon + lineHeight * player.z);
-        const origStart = drawStart;
+        const origStart = Math.floor(horizon - lineHeight * (1.0 - player.z));
+        const rawStart = origStart;
+        const rawEnd = Math.floor(horizon + lineHeight * player.z);
 
-        const texStep = 128 / Math.max(1, lineHeight);
+        wallDist[x] = perpWallDist;
+        wallTexX[x] = texX;
+        wallTileId[x] = tileId;
+        wallMapX[x] = mapX;
+        wallMapY[x] = mapY;
+        wallSide[x] = side;
+        wallLineH[x] = lineHeight;
+        wallOrigStart[x] = origStart;
+
+        if (rawStart >= RH || rawEnd < 0) {
+          wallTop[x] = RH;
+          wallBot[x] = -1;
+          wallDrawStart[x] = 1;
+          wallDrawEnd[x] = 0;
+        } else {
+          const ds = rawStart < 0 ? 0 : rawStart;
+          const de = rawEnd >= RH ? RH - 1 : rawEnd;
+          wallTop[x] = ds;
+          wallBot[x] = de;
+          wallDrawStart[x] = ds;
+          wallDrawEnd[x] = de;
+        }
+      }
+    }
+
+    // ==================== SCHRITT 2: BODEN- & DECKEN-RENDERING (OVERDRAW-FREI, ZERO-GC, WALL-FOOT-AO) ====================
+    function renderFloorAndCeiling(level, player, dirX, dirY, leftRayX, leftRayY, rightRayX, rightRayY, horizon, flashBoost) {
+      const posX = player.x;
+      const posY = player.y;
+      const posZ = 0.5 * RH + (player.z - 0.5) * RH;
+      const mapW = level.mapW;
+      const mapH = level.mapH;
+      const lightMap = level.lightMap;
+      const maxDistSq = 22.0 * 22.0;
+
+      for (let y = 0; y < RH; y++) {
+        const isFloor = y >= horizon;
+        const p = isFloor ? (y - horizon) : (horizon - y);
+        const pClamped = p > 1 ? p : 1;
+        const rowDist = posZ / pClamped;
+        const clampedDist = rowDist < 22.0 ? rowDist : 22.0;
+
+        let baseShade = 1.24 - clampedDist * 0.082;
+        if (baseShade < 0.16) baseShade = 0.16;
+        else if (baseShade > 0.95) baseShade = 0.95;
+        if (flashBoost > 0) {
+          baseShade += flashBoost * 0.25;
+          if (baseShade > 1.0) baseShade = 1.0;
+        }
+
+        const floorStepX = (clampedDist * (rightRayX - leftRayX)) / RW;
+        const floorStepY = (clampedDist * (rightRayY - leftRayY)) / RW;
+        let floorX = posX + clampedDist * leftRayX;
+        let floorY = posY + clampedDist * leftRayY;
+
+        const rowOffset = y * RW * 4;
+        const currentDistShade = baseShade;
+        const checkAO = isFloor && clampedDist < 14.0;
+        const fogFade = Math.max(0.25, 1.0 - clampedDist * 0.045);
+        const flashR = flashBoost * 42;
+        const flashG = flashBoost * 26;
+        const flashB = flashBoost * 10;
+        const dynFactor = isFloor ? 0.92 : 0.65;
+        const dynFactorFog = dynFactor * fogFade;
+        const dynAddFog = 0.16 * fogFade;
+        const maxCellDistCheck = (clampedDist * clampedDist) < maxDistSq;
+
+        for (let x = 0; x < RW; x++) {
+          const cx = Math.floor(floorX);
+          const cy = Math.floor(floorY);
+
+          if (cx >= 0 && cx < mapW && cy >= 0 && cy < mapH) {
+            const cIdx = cy * mapW + cx;
+
+            // Pixel sparen, der von einer Wand vollständig übermalt wird!
+            if (y >= wallTop[x] && y <= wallBot[x]) {
+              floorX += floorStepX;
+              floorY += floorStepY;
+              continue;
+            }
+
+            const texBuf = isFloor ? floorTexArr[cIdx] : ceilTexArr[cIdx];
+            const td = texBuf.data;
+            const tMask = texBuf.mask;
+            const tShift = texBuf.shift;
+
+            const fx = floorX - cx;
+            const fy = floorY - cy;
+            const tx = (fx * texBuf.size) & tMask;
+            const ty = (fy * texBuf.size) & tMask;
+            const texPixIdx = (ty << tShift) | tx;
+            const tIdx = texPixIdx << 2;
+
+            const subX = (floorX * SUB) | 0;
+            const subY = (floorY * SUB) | 0;
+            let dr = 0, dg = 0, db = 0;
+            if (subX >= 0 && subX < lightSubW && subY >= 0 && subY < lightSubH) {
+              const lIdx = subY * lightSubW + subX;
+              dr = dynR[lIdx];
+              dg = dynG[lIdx];
+              db = dynB[lIdx];
+            }
+
+            const tr = cellTintR[cIdx];
+            const tg = cellTintG[cIdx];
+            const tb = cellTintB[cIdx];
+
+            if (!isFloor && texBuf.emissive && texBuf.emissive[texPixIdx] > 0) {
+              let r = td[tIdx] * 1.14;
+              let g = td[tIdx + 1] * 1.14;
+              let b = td[tIdx + 2] * 1.14;
+              if (r > 255) r = 255;
+              if (g > 255) g = 255;
+              if (b > 255) b = 255;
+              const pIdx = rowOffset + (x << 2);
+              pixels[pIdx] = r;
+              pixels[pIdx + 1] = g;
+              pixels[pIdx + 2] = b;
+              pixels[pIdx + 3] = 255;
+            } else {
+              let wallFootAO = 1.0;
+              if (checkAO) {
+                const edgeMask = floorEdgeMask[cIdx];
+                if (edgeMask !== 0) {
+                  if ((edgeMask & 1) && fx < 0.24) wallFootAO *= 0.56 + (fx / 0.24) * 0.44;
+                  else if ((edgeMask & 2) && fx > 0.76) wallFootAO *= 0.56 + ((1 - fx) / 0.24) * 0.44;
+                  if ((edgeMask & 4) && fy < 0.24) wallFootAO *= 0.56 + (fy / 0.24) * 0.44;
+                  else if ((edgeMask & 8) && fy > 0.76) wallFootAO *= 0.56 + ((1 - fy) / 0.24) * 0.44;
+                }
+              }
+
+              const f = currentDistShade * lightMap[cy][cx] * wallFootAO;
+              const tRVal = td[tIdx];
+              const tGVal = td[tIdx + 1];
+              const tBVal = td[tIdx + 2];
+
+              let r = tRVal * f * tr + tRVal * (dr * INV_255) * dynFactorFog + dr * dynAddFog + flashR;
+              let g = tGVal * f * tg + tGVal * (dg * INV_255) * dynFactorFog + dg * dynAddFog + flashG;
+              let b = tBVal * f * tb + tBVal * (db * INV_255) * dynFactorFog + db * dynAddFog + flashB;
+              if (r > 255) r = 255;
+              if (g > 255) g = 255;
+              if (b > 255) b = 255;
+
+              const pIdx = rowOffset + (x << 2);
+              pixels[pIdx] = r;
+              pixels[pIdx + 1] = g;
+              pixels[pIdx + 2] = b;
+              pixels[pIdx + 3] = 255;
+            }
+          } else {
+            if (!(y >= wallTop[x] && y <= wallBot[x])) {
+              const pIdx = rowOffset + (x << 2);
+              pixels[pIdx] = 10;
+              pixels[pIdx + 1] = 9;
+              pixels[pIdx + 2] = 14;
+              pixels[pIdx + 3] = 255;
+            }
+          }
+
+          floorX += floorStepX;
+          floorY += floorStepY;
+        }
+      }
+    }
+
+    // ==================== SCHRITT 3: WAND- & TÜREN-ZEICHNEN (DYNAMISCHE TEXTURGRÖSSE & ECKEN-AO) ====================
+    function drawWalls(level, player, dirX, dirY, planeX, planeY, horizon, flashBoost) {
+      const posX = player.x;
+      const posY = player.y;
+      const mapW = level.mapW;
+      const mapH = level.mapH;
+      const lightMap = level.lightMap;
+      const wallLightSample = [0, 0, 0];
+      const neonPulse = 0.94 + 0.08 * Math.sin(level.time * 3.8);
+      const flashR = flashBoost * 45;
+      const flashG = flashBoost * 28;
+      const flashB = flashBoost * 10;
+
+      for (let x = 0; x < RW; x++) {
+        const drawStart = wallDrawStart[x];
+        const drawEnd = wallDrawEnd[x];
+        if (drawStart > drawEnd) continue;
+
+        const cameraX = (2 * x) / RW - 1;
+        const rayDirX = dirX + planeX * cameraX;
+        const rayDirY = dirY + planeY * cameraX;
+
+        const perpWallDist = wallDist[x];
+        const texX = wallTexX[x];
+        const tileId = wallTileId[x];
+        const mapX = wallMapX[x];
+        const mapY = wallMapY[x];
+        const side = wallSide[x];
+        const lineHeight = wallLineH[x];
+        const origStart = wallOrigStart[x];
+
         const texBuf = getWallBuffer(tileId);
         const td = texBuf.data;
         const em = texBuf.emissive;
+        const tSize = texBuf.size;
+        const tMask = texBuf.mask;
+        const tShift = texBuf.shift;
+        const tInv = 1 / tSize;
 
-        // Exakte getroffene Weltposition knapp vor der Wand -> dynamisches Punktlicht abfragen!
-        const hitWX = posX + rayDirX * Math.max(0.05, perpWallDist - 0.12);
-        const hitWY = posY + rayDirY * Math.max(0.05, perpWallDist - 0.12);
+        const texStep = tSize / (lineHeight > 1 ? lineHeight : 1);
+
+        // Dynamisches Punktlicht an Wandposition abfragen
+        const hitWX = posX + rayDirX * (perpWallDist > 0.17 ? perpWallDist - 0.12 : 0.05);
+        const hitWY = posY + rayDirY * (perpWallDist > 0.17 ? perpWallDist - 0.12 : 0.05);
         sampleDynLight(hitWX, hitWY, wallLightSample);
         const dr = wallLightSample[0];
         const dg = wallLightSample[1];
         const db = wallLightSample[2];
+        const drNorm = dr * INV_255 * 0.95;
+        const dgNorm = dg * INV_255 * 0.95;
+        const dbNorm = db * INV_255 * 0.95;
+        const drAdd = dr * 0.18;
+        const dgAdd = dg * 0.18;
+        const dbAdd = db * 0.18;
 
-        // Ecken-AO prüfen: grenzt links oder rechts im Raum eine anstoßende Wand?
+        // Ecken-AO
         let occludeLeft = false;
         let occludeRight = false;
         if (side === 0) {
-          occludeLeft = isCellOpaqueForLight(level, mapX, mapY - 1);
-          occludeRight = isCellOpaqueForLight(level, mapX, mapY + 1);
+          occludeLeft = isOpaqueFast(level, mapX, mapY - 1);
+          occludeRight = isOpaqueFast(level, mapX, mapY + 1);
           if (rayDirX < 0) { const tmp = occludeLeft; occludeLeft = occludeRight; occludeRight = tmp; }
         } else {
-          occludeLeft = isCellOpaqueForLight(level, mapX - 1, mapY);
-          occludeRight = isCellOpaqueForLight(level, mapX + 1, mapY);
+          occludeLeft = isOpaqueFast(level, mapX - 1, mapY);
+          occludeRight = isOpaqueFast(level, mapX + 1, mapY);
           if (rayDirY > 0) { const tmp = occludeLeft; occludeLeft = occludeRight; occludeRight = tmp; }
         }
         let cornerAO = 1.0;
-        if (occludeLeft && texX < 26) cornerAO *= 0.64 + (texX / 26) * 0.36;
-        if (occludeRight && texX > 102) cornerAO *= 0.64 + ((127 - texX) / 25) * 0.36;
+        const cornerL = tSize * 0.203; // ~26 bei 128, ~52 bei 256
+        const cornerR = tSize * 0.797; // ~102 bei 128, ~204 bei 256
+        if (occludeLeft && texX < cornerL) cornerAO *= 0.64 + (texX / cornerL) * 0.36;
+        if (occludeRight && texX > cornerR) cornerAO *= 0.64 + ((tSize - 1 - texX) / (tSize - 1 - cornerR)) * 0.36;
 
-        let distShade = Math.max(0.2, Math.min(0.96, 1.26 - perpWallDist * 0.075));
+        let distShade = 1.26 - perpWallDist * 0.075;
+        if (distShade < 0.2) distShade = 0.2;
+        else if (distShade > 0.96) distShade = 0.96;
         if (side === 1) distShade *= 0.82;
         const cellLight = (mapX >= 0 && mapX < mapW && mapY >= 0 && mapY < mapH) ? lightMap[mapY][mapX] : 1.0;
         distShade *= cellLight;
-        const tint = getSectorTint(mapX, mapY, level.alarmActive, time);
-        const fogFade = Math.max(0.25, 1.0 - perpWallDist * 0.04);
-        const flashR = flashBoost * 45;
-        const flashG = flashBoost * 28;
-        const flashB = flashBoost * 10;
 
-        if (drawStart < 0) drawStart = 0;
-        if (drawEnd >= RH) drawEnd = RH - 1;
+        const cIdx = (mapY >= 0 && mapY < mapH && mapX >= 0 && mapX < mapW) ? (mapY * mapW + mapX) : 0;
+        const tr = cellTintR[cIdx];
+        const tg = cellTintG[cIdx];
+        const tb = cellTintB[cIdx];
+        const trShade = distShade * tr;
+        const tgShade = distShade * tg;
+        const tbShade = distShade * tb;
+        const fogFade = perpWallDist < 18.75 ? (1.0 - perpWallDist * 0.04) : 0.25;
+        const vDr = (drNorm + drAdd) * fogFade;
+        const vDg = (dgNorm + dgAdd) * fogFade;
+        const vDb = (dbNorm + dbAdd) * fogFade;
+
+        const topAOBand = tSize * 0.125;   // 16 bei 128, 32 bei 256
+        const botAOBand = tSize * 0.1484;  // 19 bei 128, 38 bei 256
+        const botAOStart = tSize * 0.84375;// 108 bei 128, 216 bei 256
+        const midTexY = tSize * 0.5;
 
         let texPos = (drawStart - origStart) * texStep;
-        const midTexY = 64;
 
         for (let y = drawStart; y <= drawEnd; y++) {
-          const ty = Math.floor(texPos) & 127;
+          const ty = Math.floor(texPos) & tMask;
           texPos += texStep;
-          const texPixIdx = (ty << 7) | texX;
+          const texPixIdx = (ty << tShift) | (texX & tMask);
           const tIdx = texPixIdx << 2;
           const pIdx = (y * RW + x) << 2;
 
-          // Vertikales Ambient Occlusion (Decke & Boden) + Ecken-AO
-          let ao = cornerAO;
-          if (ty < 16) ao *= 0.62 + (ty / 16) * 0.38;
-          else if (ty > 108) ao *= 0.64 + ((127 - ty) / 19) * 0.36;
-
           if (em && em[texPixIdx] > 0) {
-            pixels[pIdx] = Math.min(255, td[tIdx] * neonPulse);
-            pixels[pIdx + 1] = Math.min(255, td[tIdx + 1] * neonPulse);
-            pixels[pIdx + 2] = Math.min(255, td[tIdx + 2] * neonPulse);
+            let r = td[tIdx] * neonPulse;
+            let g = td[tIdx + 1] * neonPulse;
+            let b = td[tIdx + 2] * neonPulse;
+            if (r > 255) r = 255;
+            if (g > 255) g = 255;
+            if (b > 255) b = 255;
+            pixels[pIdx] = r;
+            pixels[pIdx + 1] = g;
+            pixels[pIdx + 2] = b;
           } else {
-            // Sanfter vertikaler Verlauf des dynamischen Punktlichts auf der Wand
-            const vNorm = Math.abs(ty - midTexY) / 64;
-            const vLight = 1.08 - vNorm * 0.32;
-            const f = distShade * ao;
+            let ao = cornerAO;
+            if (ty < topAOBand) ao *= 0.62 + (ty / topAOBand) * 0.38;
+            else if (ty > botAOStart) ao *= 0.64 + ((tSize - 1 - ty) / botAOBand) * 0.36;
 
-            pixels[pIdx] = Math.min(255, td[tIdx] * f * tint[0] + (td[tIdx] * (dr / 255) * 0.95 + dr * 0.18) * vLight * fogFade + flashR);
-            pixels[pIdx + 1] = Math.min(255, td[tIdx + 1] * f * tint[1] + (td[tIdx + 1] * (dg / 255) * 0.95 + dg * 0.18) * vLight * fogFade + flashG);
-            pixels[pIdx + 2] = Math.min(255, td[tIdx + 2] * f * tint[2] + (td[tIdx + 2] * (db / 255) * 0.95 + db * 0.18) * vLight * fogFade + flashB);
+            let vLight = 1.08 - Math.abs(ty - midTexY) * tInv * 0.32;
+            const vLightFog = vLight * fogFade;
+            const fAO = ao;
+            const r0 = td[tIdx];
+            const g0 = td[tIdx + 1];
+            const b0 = td[tIdx + 2];
+
+            let r = r0 * (trShade * fAO) + (r0 * drNorm + drAdd) * vLightFog + flashR;
+            let g = g0 * (tgShade * fAO) + (g0 * dgNorm + dgAdd) * vLightFog + flashG;
+            let b = b0 * (tbShade * fAO) + (b0 * dbNorm + dbAdd) * vLightFog + flashB;
+            if (r > 255) r = 255;
+            if (g > 255) g = 255;
+            if (b > 255) b = 255;
+            pixels[pIdx] = r;
+            pixels[pIdx + 1] = g;
+            pixels[pIdx + 2] = b;
           }
           pixels[pIdx + 3] = 255;
         }
@@ -528,16 +1003,8 @@ window.DukeEngine = (function () {
     }
 
     // ==================== DYNAMISCHE BODENSCHATTEN (VOR SPRITES, WANDVERDECKT!) ====================
-    function renderGroundShadows(level, player, horizon, spritesToDraw, dynamicLights) {
-      const dirX = Math.cos(player.dir);
-      const dirY = Math.sin(player.dir);
-      const fovScale = 0.72;
-      const planeX = -dirY * fovScale;
-      const planeY = dirX * fovScale;
-      const invDet = 1.0 / (planeX * dirY - dirX * planeY);
-
-      // Hilfsfunktion: Findet hellstes nahes Licht für dynamische Schattenrichtung
-      function findDominantLight(wx, wy) {
+    function renderGroundShadows(level, player, dirX, dirY, planeX, planeY, invDet, horizon, spritesToDraw, dynamicLights) {
+      const findDominantLight = (wx, wy) => {
         let best = null;
         let bestScore = 0;
         if (!dynamicLights) return null;
@@ -554,23 +1021,21 @@ window.DukeEngine = (function () {
           }
         }
         return best;
-      }
+      };
 
-      // Schattenliste: Sprites + sichtbare Hazard-Säulen im Umkreis
       const shadows = [];
       for (let i = 0; i < spritesToDraw.length; i++) {
         const s = spritesToDraw[i];
         if (!s || !s.canvas) continue;
-        // Projektilen, Explosionen, Keycard & Einschusslöcher werfen keinen Bodenschatten
         if (s.fullbright || (s.z && s.z > 0.35) || s.scale < 0.3) continue;
         shadows.push({ x: s.x, y: s.y, size: s.scale || 0.8, strength: 0.52 });
       }
-      // Hazard-Säulen (tile 3) im Umkreis von 8 Einheiten werfen ebenfalls weiche Bodenschatten!
       const px0 = Math.floor(player.x);
       const py0 = Math.floor(player.y);
+      const grid = level.grid;
       for (let cy = Math.max(0, py0 - 6); cy <= Math.min(level.mapH - 1, py0 + 6); cy++) {
         for (let cx = Math.max(0, px0 - 6); cx <= Math.min(level.mapW - 1, px0 + 6); cx++) {
-          if (level.grid[cy][cx] === 3) {
+          if (grid[cy][cx] === 3) {
             shadows.push({ x: cx + 0.5, y: cy + 0.5, size: 1.15, strength: 0.58 });
           }
         }
@@ -600,9 +1065,9 @@ window.DukeEngine = (function () {
         const transformY = invDet * (-planeY * dx + planeX * dy);
         if (transformY <= 0.25 || transformY > 13.0) continue;
 
-        const screenX = (RW / 2) * (1 + transformX / transformY);
+        const screenX = (RW * 0.5) * (1 + transformX / transformY);
         const groundY = horizon + player.z * (RH / transformY);
-        const radiusW = Math.max(2, ((RH / transformY) * 0.42 * sh.size * elongX));
+        const radiusW = Math.max(2, (RH / transformY) * 0.42 * sh.size * elongX);
         const radiusH = Math.max(1, radiusW * 0.28 * elongY);
 
         const minX = Math.max(0, Math.floor(screenX - radiusW));
@@ -619,12 +1084,11 @@ window.DukeEngine = (function () {
           const rowOff = y * RW;
 
           for (let x = minX; x <= maxX; x++) {
-            if (transformY >= zBuffer[x]) continue; // Hinter Wand verdeckt!
+            if (transformY >= zBuffer[x]) continue;
             const ndx = x - screenX;
             const dSq = ndx * ndx * invRW + ndySq;
             if (dSq >= 1.0) continue;
 
-            // Weicher Schattenabfall zum Ellipsenrand
             const alpha = (1.0 - dSq) * sh.strength;
             const darken = 1.0 - alpha;
             const pIdx = (rowOff + x) << 2;
@@ -636,16 +1100,19 @@ window.DukeEngine = (function () {
       }
     }
 
-    // ==================== SPRITES (Z-BUFFER + NEON-GLOW + DYNAMIC LIGHTING) ====================
-    function renderSprites(level, player, horizon, spritesToDraw, flashBoost) {
-      const dirX = Math.cos(player.dir);
-      const dirY = Math.sin(player.dir);
-      const fovScale = 0.72;
-      const planeX = -dirY * fovScale;
-      const planeY = dirX * fovScale;
-      const invDet = 1.0 / (planeX * dirY - dirX * planeY);
-      const spLight = [0, 0, 0];
+    // ==================== HIGH-RES SPRITES (640x288 SINGLE-PASS LAYER + 2x2 SUPERSAMPLING + Z-BUFFER) ====================
+    const spriteLayerCanvas = document.createElement("canvas");
+    spriteLayerCanvas.width = VIEW_W;
+    spriteLayerCanvas.height = VIEW_H;
+    const spriteLayerCtx = spriteLayerCanvas.getContext("2d", { willReadFrequently: true });
+    spriteLayerCtx.imageSmoothingEnabled = false;
+    const spriteLayerImg = spriteLayerCtx.createImageData(VIEW_W, VIEW_H);
+    const spriteLayerPixels = spriteLayerImg.data;
 
+    function renderSpritesHighRes(level, player, dirX, dirY, planeX, planeY, invDet, horizonView, spritesToDraw, flashBoost, shakeX, shakeY) {
+      spriteLayerPixels.fill(0);
+
+      const spLight = [0, 0, 0];
       const list = [];
       for (let i = 0; i < spritesToDraw.length; i++) {
         const s = spritesToDraw[i];
@@ -656,7 +1123,14 @@ window.DukeEngine = (function () {
         if (distSq > 260) continue;
         list.push({ sprite: s, distSq });
       }
+      if (!list.length) return;
       list.sort((a, b) => b.distSq - a.distSq);
+
+      const flashR = flashBoost * 55;
+      const flashG = flashBoost * 34;
+      const flashB = flashBoost * 14;
+      const flashAdd = flashBoost * 0.25;
+      const zbScale = RW / VIEW_W;
 
       for (let i = 0; i < list.length; i++) {
         const sp = list[i].sprite;
@@ -668,105 +1142,157 @@ window.DukeEngine = (function () {
         if (transformY <= 0.15) continue;
 
         const spriteScale = sp.scale !== undefined ? sp.scale : 0.85;
-        const screenX = Math.floor((RW / 2) * (1 + transformX / transformY));
-        const spriteH = Math.abs(Math.floor((RH / transformY) * spriteScale));
+        const screenX = Math.floor((VIEW_W * 0.5) * (1 + transformX / transformY));
+        const spriteH = Math.abs(Math.floor((VIEW_H / transformY) * spriteScale));
         const spriteW = Math.floor(spriteH * (sp.aspect || 1.0));
         if (spriteH < 2 || spriteW < 2) continue;
 
         const zOffset = sp.z || 0;
-        const groundY = horizon + player.z * (RH / transformY);
-        const drawEndY = Math.floor(groundY - zOffset * (RH / transformY));
+        const groundY = horizonView + player.z * (VIEW_H / transformY);
+        const drawEndY = Math.floor(groundY - zOffset * (VIEW_H / transformY));
         const drawStartY = drawEndY - spriteH;
 
-        const drawStartX = Math.floor(screenX - spriteW / 2);
+        const drawStartX = Math.floor(screenX - spriteW * 0.5);
         const drawEndX = drawStartX + spriteW;
 
-        if (drawEndX < 0 || drawStartX >= RW || drawEndY < 0 || drawStartY >= RH) continue;
+        if (drawEndX + shakeX < 0 || drawStartX + shakeX >= VIEW_W || drawEndY + shakeY < 0 || drawStartY + shakeY >= VIEW_H) continue;
 
         const imgW = sp.canvas.width;
         const imgH = sp.canvas.height;
         let imgData = sp.canvas._cachedData;
         if (!imgData) {
-          imgData = sp.canvas.getContext("2d").getImageData(0, 0, imgW, imgH).data;
+          imgData = sp.canvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, imgW, imgH).data;
           sp.canvas._cachedData = imgData;
         }
 
-        // Dynamisches Licht am Standort des Sprites abfragen (inkl. Schlagschatten durch Säulen!)
+        const startX = drawStartX < 0 ? 0 : drawStartX;
+        const endX = drawEndX >= VIEW_W ? VIEW_W - 1 : drawEndX;
+        const startY = drawStartY < 0 ? 0 : drawStartY;
+        const endY = drawEndY >= VIEW_H ? VIEW_H - 1 : drawEndY;
+        if (endX < startX || endY < startY) continue;
+
         sampleDynLight(sp.x, sp.y, spLight);
         const dr = spLight[0];
         const dg = spLight[1];
         const db = spLight[2];
+        const drMul = dr * INV_255 * 0.72;
+        const dgMul = dg * INV_255 * 0.72;
+        const dbMul = db * INV_255 * 0.72;
+        const drAdd = dr * 0.12;
+        const dgAdd = dg * 0.12;
+        const dbAdd = db * 0.12;
 
         let baseShade = sp.fullbright
           ? 1.12
-          : Math.max(0.28, Math.min(1.0, 1.22 - transformY * 0.072)) + flashBoost * 0.25;
+          : Math.max(0.28, Math.min(1.0, 1.22 - transformY * 0.072)) + flashAdd;
         if (baseShade > 1.1) baseShade = 1.1;
 
         const isFlashWhite = sp.flashWhite;
-        const startX = Math.max(0, drawStartX);
-        const endX = Math.min(RW - 1, drawEndX);
-        const startY = Math.max(0, drawStartY);
-        const endY = Math.min(RH - 1, drawEndY);
-        const flashR = flashBoost * 55;
-        const flashG = flashBoost * 34;
-        const flashB = flashBoost * 14;
+        const isFullbright = sp.fullbright;
+        const invSpriteW = imgW / spriteW;
+        const invSpriteH = imgH / spriteH;
+        const useSuperSample = spriteH < imgH * 0.78 && imgW >= 160 && imgH >= 160;
 
         for (let stripe = startX; stripe <= endX; stripe++) {
-          if (transformY >= zBuffer[stripe]) continue;
-          const texX = Math.floor(((stripe - drawStartX) * imgW) / spriteW);
-          if (texX < 0 || texX >= imgW) continue;
+          const dstX = stripe + shakeX;
+          if (dstX < 0 || dstX >= VIEW_W) continue;
+
+          let zbIdx = (stripe * zbScale) | 0;
+          if (zbIdx < 0) zbIdx = 0;
+          else if (zbIdx >= RW) zbIdx = RW - 1;
+          if (transformY >= zBuffer[zbIdx]) continue;
+
+          let texX = ((stripe - drawStartX) * invSpriteW) | 0;
+          if (texX < 0) texX = 0;
+          else if (texX >= imgW) texX = imgW - 1;
+          const texX1 = texX + 1 < imgW ? texX + 1 : texX;
+          const texXBase = texX * 4;
+          const texX1Base = texX1 * 4;
 
           for (let y = startY; y <= endY; y++) {
-            const texY = Math.floor(((y - drawStartY) * imgH) / spriteH);
-            if (texY < 0 || texY >= imgH) continue;
+            const dstY = y + shakeY;
+            if (dstY < 0 || dstY >= VIEW_H) continue;
 
-            const sIdx = (texY * imgW + texX) << 2;
-            const alpha = imgData[sIdx + 3];
-            if (alpha < 36) continue;
+            let texY = ((y - drawStartY) * invSpriteH) | 0;
+            if (texY < 0) texY = 0;
+            else if (texY >= imgH) texY = imgH - 1;
 
-            const pIdx = ((y * RW + stripe) << 2);
-            if (isFlashWhite) {
-              pixels[pIdx] = 255;
-              pixels[pIdx + 1] = 240;
-              pixels[pIdx + 2] = 240;
-            } else if (sp.fullbright) {
-              const r = imgData[sIdx] * 1.08;
-              const g = imgData[sIdx + 1] * 1.08;
-              const b = imgData[sIdx + 2] * 1.08;
-              if (alpha < 200) {
-                const a = alpha / 255;
-                pixels[pIdx] = Math.min(255, pixels[pIdx] * (1 - a) + r * a);
-                pixels[pIdx + 1] = Math.min(255, pixels[pIdx + 1] * (1 - a) + g * a);
-                pixels[pIdx + 2] = Math.min(255, pixels[pIdx + 2] * (1 - a) + b * a);
-              } else {
-                pixels[pIdx] = Math.min(255, r);
-                pixels[pIdx + 1] = Math.min(255, g);
-                pixels[pIdx + 2] = Math.min(255, b);
-              }
+            let r0, g0, b0, alpha;
+            if (useSuperSample) {
+              const texY1 = texY + 1 < imgH ? texY + 1 : texY;
+              const row0 = texY * imgW * 4;
+              const row1 = texY1 * imgW * 4;
+              const i00 = row0 + texXBase;
+              const i10 = row0 + texX1Base;
+              const i01 = row1 + texXBase;
+              const i11 = row1 + texX1Base;
+              const a00 = imgData[i00 + 3];
+              const a10 = imgData[i10 + 3];
+              const a01 = imgData[i01 + 3];
+              const a11 = imgData[i11 + 3];
+              const aSum = a00 + a10 + a01 + a11;
+              if (aSum < 28) continue;
+              const invASum = 1 / aSum;
+              r0 = (imgData[i00] * a00 + imgData[i10] * a10 + imgData[i01] * a01 + imgData[i11] * a11) * invASum;
+              g0 = (imgData[i00 + 1] * a00 + imgData[i10 + 1] * a10 + imgData[i01 + 1] * a01 + imgData[i11 + 1] * a11) * invASum;
+              b0 = (imgData[i00 + 2] * a00 + imgData[i10 + 2] * a10 + imgData[i01 + 2] * a01 + imgData[i11 + 2] * a11) * invASum;
+              alpha = aSum * 0.25;
             } else {
-              // Gegner/Objekte werden dynamisch von Raumlicht & Mündungsfeuer beleuchtet!
-              const r0 = imgData[sIdx];
-              const g0 = imgData[sIdx + 1];
-              const b0 = imgData[sIdx + 2];
-              pixels[pIdx] = Math.min(255, r0 * baseShade + (r0 * (dr / 255) * 0.72 + dr * 0.12) + flashR);
-              pixels[pIdx + 1] = Math.min(255, g0 * baseShade + (g0 * (dg / 255) * 0.72 + dg * 0.12) + flashG);
-              pixels[pIdx + 2] = Math.min(255, b0 * baseShade + (b0 * (db / 255) * 0.72 + db * 0.12) + flashB);
+              const sIdx = (texY * imgW * 4) + texXBase;
+              alpha = imgData[sIdx + 3];
+              if (alpha < 20) continue;
+              r0 = imgData[sIdx];
+              g0 = imgData[sIdx + 1];
+              b0 = imgData[sIdx + 2];
             }
-            pixels[pIdx + 3] = 255;
+
+            let r, g, b;
+            if (isFlashWhite) {
+              r = 255; g = 240; b = 240;
+            } else if (isFullbright) {
+              r = r0 * 1.08; g = g0 * 1.08; b = b0 * 1.08;
+              if (r > 255) r = 255;
+              if (g > 255) g = 255;
+              if (b > 255) b = 255;
+            } else {
+              r = r0 * baseShade + r0 * drMul + drAdd + flashR;
+              g = g0 * baseShade + g0 * dgMul + dgAdd + flashG;
+              b = b0 * baseShade + b0 * dbMul + dbAdd + flashB;
+              if (r > 255) r = 255;
+              if (g > 255) g = 255;
+              if (b > 255) b = 255;
+            }
+
+            const pIdx = (dstY * VIEW_W + dstX) << 2;
+            const dstA = spriteLayerPixels[pIdx + 3];
+            if (alpha >= 235 && dstA === 0) {
+              spriteLayerPixels[pIdx] = r;
+              spriteLayerPixels[pIdx + 1] = g;
+              spriteLayerPixels[pIdx + 2] = b;
+              spriteLayerPixels[pIdx + 3] = alpha;
+            } else {
+              const sa = alpha * INV_255;
+              const da = dstA * INV_255;
+              const outA = sa + da * (1 - sa);
+              if (outA > 0.004) {
+                const invOutA = 1 / outA;
+                spriteLayerPixels[pIdx] = (r * sa + spriteLayerPixels[pIdx] * da * (1 - sa)) * invOutA;
+                spriteLayerPixels[pIdx + 1] = (g * sa + spriteLayerPixels[pIdx + 1] * da * (1 - sa)) * invOutA;
+                spriteLayerPixels[pIdx + 2] = (b * sa + spriteLayerPixels[pIdx + 2] * da * (1 - sa)) * invOutA;
+                spriteLayerPixels[pIdx + 3] = outA * 255;
+              }
+            }
           }
         }
       }
+
+      spriteLayerCtx.putImageData(spriteLayerImg, 0, 0);
+      ctx.drawImage(spriteLayerCanvas, 0, 0);
     }
 
     // ==================== 3D-PARTIKEL ====================
-    function renderParticles3D(player, horizon, particles) {
+    function renderParticles3D(player, dirX, dirY, planeX, planeY, invDet, horizon, particles) {
       if (!particles || !particles.length) return;
-      const dirX = Math.cos(player.dir);
-      const dirY = Math.sin(player.dir);
-      const fovScale = 0.72;
-      const planeX = -dirY * fovScale;
-      const planeY = dirX * fovScale;
-      const invDet = 1.0 / (planeX * dirY - dirX * planeY);
 
       for (let i = 0; i < particles.length; i++) {
         const pt = particles[i];
@@ -776,28 +1302,30 @@ window.DukeEngine = (function () {
         const transformY = invDet * (-planeY * dx + planeX * dy);
         if (transformY <= 0.2 || transformY > 15) continue;
 
-        const sx = Math.floor((RW / 2) * (1 + transformX / transformY));
+        const sx = Math.floor((RW * 0.5) * (1 + transformX / transformY));
         const groundY = horizon + player.z * (RH / transformY);
         const sy = Math.floor(groundY - (pt.z || 0) * (RH / transformY));
-        const rad = Math.max(1, Math.min(3, Math.round((pt.size || 1) / Math.sqrt(transformY))));
+        const rad = Math.max(1, Math.min(4, Math.round(((pt.size || 1.2) * 1.45) / Math.sqrt(transformY))));
 
         if (sx < 0 || sx >= RW || sy < 0 || sy >= RH) continue;
         if (transformY >= zBuffer[sx]) continue;
 
         const rgb = pt._rgb || (pt._rgb = hexToRgb(pt.color));
         const lifeRatio = Math.max(0, Math.min(1, pt.life / (pt.maxLife || 1)));
-        const shade = Math.max(0.35, lifeRatio * (1.25 - transformY * 0.06));
+        const shade = Math.max(0.4, lifeRatio * (1.3 - transformY * 0.06));
 
         for (let py = sy - rad; py <= sy + rad; py++) {
           if (py < 0 || py >= RH) continue;
           for (let px = sx - rad; px <= sx + rad; px++) {
             if (px < 0 || px >= RW) continue;
-            if (rad >= 2 && (px - sx) * (px - sx) + (py - sy) * (py - sy) > rad * rad + 1) continue;
+            const dSq = (px - sx) * (px - sx) + (py - sy) * (py - sy);
+            if (rad >= 2 && dSq > rad * rad + 1) continue;
             if (transformY >= zBuffer[px]) continue;
+            const coreBoost = (rad >= 2 && dSq <= 1) ? 1.25 : 1.0;
             const idx = (py * RW + px) << 2;
-            pixels[idx] = Math.min(255, rgb[0] * shade);
-            pixels[idx + 1] = Math.min(255, rgb[1] * shade);
-            pixels[idx + 2] = Math.min(255, rgb[2] * shade);
+            pixels[idx] = Math.min(255, rgb[0] * shade * coreBoost);
+            pixels[idx + 1] = Math.min(255, rgb[1] * shade * coreBoost);
+            pixels[idx + 2] = Math.min(255, rgb[2] * shade * coreBoost);
             pixels[idx + 3] = 255;
           }
         }
@@ -829,41 +1357,67 @@ window.DukeEngine = (function () {
       }
 
       const flashBoost = player.muzzleFlash > 0 ? player.muzzleFlash * 2.5 : 0;
-      const horizon = Math.max(16, Math.min(RH - 16, Math.floor(RH / 2 + player.pitch * (RH / VIEW_H) + player.bobY * (RH / VIEW_H))));
+      const horizon = Math.max(16, Math.min(RH - 16, Math.floor(RH * 0.5 + player.pitch * (RH / VIEW_H) + player.bobY * (RH / VIEW_H))));
 
-      // 1. Dynamic Lightmap mit 2D-Schlagschattenwurf aufbauen
+      const dirX = Math.cos(player.dir);
+      const dirY = Math.sin(player.dir);
+      const planeX = -dirY * FOV_SCALE;
+      const planeY = dirX * FOV_SCALE;
+      const leftRayX = dirX - planeX;
+      const leftRayY = dirY - planeY;
+      const rightRayX = dirX + planeX;
+      const rightRayY = dirY + planeY;
+      const invDet = 1.0 / (planeX * dirY - dirX * planeY);
+
+      // 1. Level-Cache & Sektor-Farben aktualisieren
+      ensureLevelCache(level);
+      updateSectorTintGrid(level);
+
+      // 2. 1D-DDA Wand-Raycasting (füllt zBuffer + wallTop/wallBot zum Überspringen verdeckter Pixel!)
+      castWalls(level, player, dirX, dirY, planeX, planeY, horizon);
+
+      // 3. Dynamic Lightmap (Statische Lichter aus Cache + bewegliche Blitze/Explosionen)
       buildDynamicLightGrid(level, player, dynamicLights);
 
-      // 2. Boden & Decke (inkl. Dynamic Lights & Wall-Foot AO)
-      renderFloorAndCeiling(level, player, horizon, flashBoost);
+      // 4. Boden & Decke (überdruckfrei!)
+      renderFloorAndCeiling(level, player, dirX, dirY, leftRayX, leftRayY, rightRayX, rightRayY, horizon, flashBoost);
 
-      // 3. Wände & Türen (inkl. Dynamic Lights & Ecken-AO)
-      renderWalls(level, player, horizon, flashBoost);
+      // 5. Wände & Türen zeichnen
+      drawWalls(level, player, dirX, dirY, planeX, planeY, horizon, flashBoost);
 
-      // 4. Dynamische Bodenschatten (wandverdeckt, vor den aufrechten Sprites!)
-      renderGroundShadows(level, player, horizon, spritesToDraw, dynamicLights);
+      // 6. Dynamische Bodenschatten (wandverdeckt, vor den Sprites)
+      renderGroundShadows(level, player, dirX, dirY, planeX, planeY, invDet, horizon, spritesToDraw, dynamicLights);
 
-      // 5. Aufrechte Sprites & 3D-Partikel
-      renderSprites(level, player, horizon, spritesToDraw, flashBoost);
-      renderParticles3D(player, horizon, particles);
+      // 7. 3D-Partikel (im Raycaster-Puffer) & High-Res-Sprites (direkt auf 640x288 Haupt-Canvas!)
+      renderParticles3D(player, dirX, dirY, planeX, planeY, invDet, horizon, particles);
 
       viewCtx.putImageData(frameImg, 0, 0);
 
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, VIEW_W, CANVAS_H);
-      ctx.drawImage(viewCanvas, Math.round(shakeX), Math.round(shakeY), VIEW_W, VIEW_H);
+      const sxInt = Math.round(shakeX);
+      const syInt = Math.round(shakeY);
+      ctx.drawImage(viewCanvas, sxInt, syInt, VIEW_W, VIEW_H);
+
+      const horizonView = Math.max(16, Math.min(VIEW_H - 16, Math.floor(VIEW_H * 0.5 + player.pitch + player.bobY)));
+      renderSpritesHighRes(level, player, dirX, dirY, planeX, planeY, invDet, horizonView, spritesToDraw, flashBoost, sxInt, syInt);
 
       ctx.drawImage(vignetteCanvas, 0, 0);
 
       if (player.muzzleFlash > 0) {
-        ctx.fillStyle = `rgba(255, 145, 30, ${Math.min(0.22, player.muzzleFlash * 1.4)})`;
+        const mf = Math.min(1, player.muzzleFlash * 5.5);
+        const grad = ctx.createRadialGradient(VIEW_W * 0.5, VIEW_H * 0.72, 16, VIEW_W * 0.5, VIEW_H * 0.72, VIEW_W * 0.55);
+        grad.addColorStop(0, `rgba(255, 225, 140, ${Math.min(0.32, mf * 0.34)})`);
+        grad.addColorStop(0.45, `rgba(255, 130, 25, ${Math.min(0.22, mf * 0.22)})`);
+        grad.addColorStop(1, "rgba(255, 80, 0, 0)");
+        ctx.fillStyle = grad;
         ctx.fillRect(0, 0, VIEW_W, VIEW_H);
       }
 
       renderWeapon(player);
 
       if (player.hurtFlash > 0) {
-        const grad = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.22, VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.58);
+        const grad = ctx.createRadialGradient(VIEW_W * 0.5, VIEW_H * 0.5, VIEW_H * 0.22, VIEW_W * 0.5, VIEW_H * 0.5, VIEW_W * 0.58);
         grad.addColorStop(0, "rgba(180, 0, 0, 0)");
         grad.addColorStop(1, `rgba(225, 16, 22, ${Math.min(0.75, player.hurtFlash * 1.15)})`);
         ctx.fillStyle = grad;
@@ -877,17 +1431,19 @@ window.DukeEngine = (function () {
 
     function renderWeapon(player) {
       const w = player.weapon;
-      const bobX = player.walkBob > 0 ? Math.cos(player.bobPhase) * player.walkBob * 10 : 0;
-      const bobY = player.walkBob > 0 ? Math.abs(Math.sin(player.bobPhase)) * player.walkBob * 8 : 0;
-      const lowerOff = player.weaponSwitchAnim * 125;
-      const recoilOff = player.weaponRecoil * 26;
+      const bobX = player.walkBob > 0 ? Math.cos(player.bobPhase) * player.walkBob * 9 : 0;
+      const bobY = player.walkBob > 0 ? Math.abs(Math.sin(player.bobPhase)) * player.walkBob * 7 : 0;
+      const lowerOff = player.weaponSwitchAnim * 145;
+      const recoilOff = player.weaponRecoil * 22;
 
       if (player.bootTimer > 0) {
         const progress = 1 - player.bootTimer / 0.28;
         const kickX = (progress < 0.45 ? progress / 0.45 : (1 - progress) / 0.55);
-        const bx = Math.floor(VIEW_W / 2 - 135 + kickX * 14);
-        const by = Math.floor(VIEW_H - 152 + (1 - kickX) * 105);
-        ctx.drawImage(tex.weapons.boot, bx, by, 270, 159);
+        const bw = 272;
+        const bh = 272;
+        const bx = Math.floor(VIEW_W * 0.5 - bw * 0.5 + kickX * 12);
+        const by = Math.floor(VIEW_H - bh + 22 + (1 - kickX) * 155);
+        ctx.drawImage(tex.weapons.boot, bx, by, bw, bh);
         return;
       }
 
@@ -902,16 +1458,16 @@ window.DukeEngine = (function () {
         spriteCanvas = player.muzzleFlash > 0 ? tex.weapons.rpg.fire : tex.weapons.rpg.idle;
       }
 
-      const drawW = 248;
-      const drawH = 146;
-      const dx = Math.floor(VIEW_W / 2 - drawW / 2 + bobX);
-      const dy = Math.floor(VIEW_H - drawH + 10 + bobY + lowerOff - recoilOff);
+      const drawW = 256;
+      const drawH = 256;
+      const dx = Math.floor(VIEW_W * 0.5 - drawW * 0.5 + bobX);
+      const dy = Math.floor(VIEW_H - drawH + 44 + bobY + lowerOff - recoilOff);
       ctx.drawImage(spriteCanvas, dx, dy, drawW, drawH);
     }
 
     function renderCrosshair(player) {
-      const cx = VIEW_W / 2;
-      const cy = VIEW_H / 2 + player.pitch + player.bobY;
+      const cx = VIEW_W * 0.5;
+      const cy = VIEW_H * 0.5 + player.pitch + player.bobY;
       let col = "rgba(255, 224, 130, 0.92)";
       if (player.targetHint === "enemy") col = "#ff3b3b";
       else if (player.targetHint === "interact") col = "#4eff9b";
@@ -945,11 +1501,10 @@ window.DukeEngine = (function () {
       const p = state.player;
       const dirX = Math.cos(p.dir);
       const dirY = Math.sin(p.dir);
-      const fovScale = 0.72;
-      const planeX = -dirY * fovScale;
-      const planeY = dirX * fovScale;
+      const planeX = -dirY * FOV_SCALE;
+      const planeY = dirX * FOV_SCALE;
       const invDet = 1.0 / (planeX * dirY - dirX * planeY);
-      const horizonRH = RH / 2 + p.pitch * (RH / VIEW_H) + p.bobY * (RH / VIEW_H);
+      const horizonRH = RH * 0.5 + p.pitch * (RH / VIEW_H) + p.bobY * (RH / VIEW_H);
       const scaleY = VIEW_H / RH;
 
       for (let i = 0; i < state.enemies.length; i++) {
@@ -964,35 +1519,42 @@ window.DukeEngine = (function () {
         const transformY = invDet * (-planeY * dx + planeX * dy);
         if (transformY <= 0.35 || transformY > 11.5) continue;
 
-        const screenX = Math.floor((VIEW_W / 2) * (1 + transformX / transformY));
+        const screenX = Math.floor((VIEW_W * 0.5) * (1 + transformX / transformY));
         if (screenX < 24 || screenX > VIEW_W - 24) continue;
 
         const spriteHRH = (RH / transformY) * e.scale;
         const spriteHView = spriteHRH * scaleY;
-        const barW = Math.max(28, Math.min(82, Math.floor(spriteHView * 0.55)));
-        const bx = Math.floor(screenX - barW / 2);
+        const barW = Math.max(28, Math.min(84, Math.floor(spriteHView * 0.55)));
         const groundYView = (horizonRH + p.z * (RH / transformY)) * scaleY;
         const drawEndY = Math.floor(groundYView - (e.z || 0) * (RH / transformY) * scaleY);
         const drawStartY = Math.floor(drawEndY - spriteHView);
-        const by = Math.max(22, drawStartY - 10);
+        const minTopY = state.messages && state.messages.length > 0
+          ? (14 + Math.min(3, state.messages.length) * 17)
+          : (e.type === "boss" ? 30 : 22);
+        const by = Math.max(minTopY, drawStartY - 10);
 
         const ratio = Math.max(0, Math.min(1, e.hp / e.maxHp));
-        const label = e.type === "boss" ? "OCTABRAIN" : e.type === "pigcop" ? "PIG COP" : "TROOPER";
-
-        ctx.fillStyle = "rgba(10, 8, 12, 0.88)";
-        ctx.fillRect(bx - 2, by - 1, barW + 4, 7);
-        ctx.strokeStyle = "#3a2226";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(bx - 2, by - 1, barW + 4, 7);
-        ctx.fillStyle = ratio > 0.5 ? "#ff3b30" : ratio > 0.25 ? "#ff9900" : "#ff1111";
-        ctx.fillRect(bx, by + 1, Math.floor(barW * ratio), 3);
+        const label = e.type === "boss"
+          ? (e.enraged ? "OCTABRAIN [WÜTET]" : "OCTABRAIN")
+          : e.type === "pigcop" ? "PIG COP" : "TROOPER";
 
         ctx.font = "bold 10px 'Courier New', monospace";
         ctx.textAlign = "center";
         const lw = ctx.measureText(label).width + 6;
-        ctx.fillStyle = "rgba(10, 8, 12, 0.78)";
-        ctx.fillRect(Math.floor(screenX - lw / 2), by - 14, lw, 11);
-        ctx.fillStyle = "#ffe8d6";
+        const boxW = Math.max(barW, lw);
+        const boxX = Math.floor(screenX - boxW * 0.5);
+
+        ctx.fillStyle = "rgba(10, 8, 12, 0.88)";
+        ctx.fillRect(boxX - 2, by - 1, boxW + 4, 7);
+        ctx.strokeStyle = e.enraged ? "#ff33aa" : "#3a2226";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(boxX - 2, by - 1, boxW + 4, 7);
+        ctx.fillStyle = e.enraged ? "#ff22aa" : ratio > 0.5 ? "#ff3b30" : ratio > 0.25 ? "#ff9900" : "#ff1111";
+        ctx.fillRect(boxX, by + 1, Math.floor(boxW * ratio), 3);
+
+        ctx.fillStyle = "rgba(10, 8, 12, 0.82)";
+        ctx.fillRect(Math.floor(screenX - lw * 0.5), by - 14, lw, 11);
+        ctx.fillStyle = e.enraged ? "#ff99dd" : "#ffe8d6";
         ctx.fillText(label, screenX, by - 5);
       }
     }
@@ -1029,21 +1591,21 @@ window.DukeEngine = (function () {
       ctx.fillStyle = "#4eff88";
       ctx.fillText(String(ar).padStart(3, "0"), 104, y0 + 55);
 
-      const faceBoxX = VIEW_W / 2 - 34;
+      const faceBoxX = VIEW_W * 0.5 - 37;
       ctx.fillStyle = "#0f0d0e";
-      ctx.fillRect(faceBoxX - 4, y0 + 4, 76, 64);
+      ctx.fillRect(faceBoxX - 2, y0 + 3, 78, 66);
       ctx.strokeStyle = "#e69320";
       ctx.lineWidth = 2;
-      ctx.strokeRect(faceBoxX - 3, y0 + 5, 74, 62);
+      ctx.strokeRect(faceBoxX - 1, y0 + 4, 76, 64);
 
-      const faceCanvas = pickDukeFace(p);
-      ctx.drawImage(faceCanvas, faceBoxX + 4, y0 + 14, 60, 50);
+      const faceCanvas = pickSectorFace(p);
+      ctx.drawImage(faceCanvas, faceBoxX + 3, y0 + 12, 70, 56);
       ctx.font = "bold 9px 'Courier New', monospace";
       ctx.fillStyle = "#ffbe33";
       ctx.textAlign = "center";
-      ctx.fillText("DUKE", VIEW_W / 2, y0 + 13);
+      ctx.fillText("SECTOR", VIEW_W * 0.5, y0 + 11);
 
-      const rx = VIEW_W / 2 + 46;
+      const rx = VIEW_W * 0.5 + 46;
       ctx.fillStyle = "#151214";
       ctx.fillRect(rx, y0 + 10, VIEW_W - rx - 10, 54);
       ctx.strokeStyle = "#7a6a57";
@@ -1083,32 +1645,53 @@ window.DukeEngine = (function () {
         ctx.fillText(String(i + 1), wx + 11, wsY);
       }
 
-      const kx = VIEW_W - 46;
+      // Zwei Keycard-Slots: BLAU & ROT
       const ky = y0 + 16;
+      const bkX = VIEW_W - 70;
+      const rkX = VIEW_W - 38;
+
       ctx.fillStyle = "#0f141c";
-      ctx.fillRect(kx, ky, 26, 20);
+      ctx.fillRect(bkX, ky, 26, 20);
       if (p.hasBlueKey) {
-        ctx.drawImage(tex.sprites.blue_keycard, kx + 1, ky - 3, 24, 26);
+        ctx.drawImage(tex.sprites.blue_keycard, bkX + 1, ky - 3, 24, 26);
         ctx.strokeStyle = "#00d4ff";
         ctx.lineWidth = 1.5;
-        ctx.strokeRect(kx, ky, 26, 20);
+        ctx.strokeRect(bkX, ky, 26, 20);
       } else {
-        ctx.strokeStyle = "#3d4859";
+        ctx.strokeStyle = "#33455c";
         ctx.lineWidth = 1;
-        ctx.strokeRect(kx, ky, 26, 20);
+        ctx.strokeRect(bkX, ky, 26, 20);
         ctx.font = "bold 8px 'Courier New', monospace";
         ctx.fillStyle = "#4a5a70";
         ctx.textAlign = "center";
-        ctx.fillText("KEY", kx + 13, ky + 13);
+        ctx.fillText("BLU", bkX + 13, ky + 13);
       }
 
+      ctx.fillStyle = "#1a0d10";
+      ctx.fillRect(rkX, ky, 26, 20);
+      if (p.hasRedKey) {
+        ctx.drawImage(tex.sprites.red_keycard, rkX + 1, ky - 3, 24, 26);
+        ctx.strokeStyle = "#ff3344";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(rkX, ky, 26, 20);
+      } else {
+        ctx.strokeStyle = "#593038";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(rkX, ky, 26, 20);
+        ctx.font = "bold 8px 'Courier New', monospace";
+        ctx.fillStyle = "#704048";
+        ctx.textAlign = "center";
+        ctx.fillText("ROT", rkX + 13, ky + 13);
+      }
+
+      const lvlCode = state.level.code || "E1L1";
       ctx.font = "bold 9px 'Courier New', monospace";
       ctx.fillStyle = "#c4b9a6";
       ctx.textAlign = "right";
-      ctx.fillText(`KILLS ${state.level.stats.kills}/${state.level.stats.totalKills}`, VIEW_W - 14, y0 + 54);
+      ctx.fillText(`${lvlCode} • KILLS ${state.level.stats.kills}/${state.level.stats.totalKills}`, VIEW_W - 12, y0 + 54);
     }
 
-    function pickDukeFace(p) {
+    function pickSectorFace(p) {
       if (p.dead) return tex.faces.dead;
       if (p.grinTimer > 0) return tex.faces.grin;
       if (p.hurtFaceTimer > 0) return p.hp <= 25 ? tex.faces.low_hp : tex.faces.hurt;
@@ -1142,32 +1725,32 @@ window.DukeEngine = (function () {
         ctx.textAlign = "center";
         const tw = ctx.measureText(state.promptText).width + 20;
         ctx.fillStyle = "rgba(10, 12, 18, 0.88)";
-        ctx.fillRect(VIEW_W / 2 - tw / 2, promptTopY, tw, 22);
+        ctx.fillRect(VIEW_W * 0.5 - tw * 0.5, promptTopY, tw, 22);
         ctx.strokeStyle = "#5ef2ff";
         ctx.lineWidth = 1;
-        ctx.strokeRect(VIEW_W / 2 - tw / 2, promptTopY, tw, 22);
+        ctx.strokeRect(VIEW_W * 0.5 - tw * 0.5, promptTopY, tw, 22);
         ctx.fillStyle = "#9ef7ff";
-        ctx.fillText(state.promptText, VIEW_W / 2, promptTopY + 15);
+        ctx.fillText(state.promptText, VIEW_W * 0.5, promptTopY + 15);
       } else {
         promptTopY = VIEW_H - 8;
       }
 
-      if (state.dukeLineTimer > 0 && state.dukeLine) {
-        const alpha = Math.min(1, state.dukeLineTimer * 2);
+      if (state.sectorLineTimer > 0 && state.sectorLine) {
+        const alpha = Math.min(1, state.sectorLineTimer * 2);
         const by = Math.max(36, promptTopY - 28);
         ctx.save();
         ctx.globalAlpha = alpha;
         ctx.font = "bold 14px 'Courier New', monospace";
         ctx.textAlign = "center";
-        const text = `"${state.dukeLine}"`;
+        const text = `"${state.sectorLine}"`;
         const tw = ctx.measureText(text).width + 28;
         ctx.fillStyle = "rgba(20, 10, 4, 0.88)";
-        ctx.fillRect(VIEW_W / 2 - tw / 2, by, tw, 23);
+        ctx.fillRect(VIEW_W * 0.5 - tw * 0.5, by, tw, 23);
         ctx.strokeStyle = "#ffb000";
         ctx.lineWidth = 1.5;
-        ctx.strokeRect(VIEW_W / 2 - tw / 2, by, tw, 23);
+        ctx.strokeRect(VIEW_W * 0.5 - tw * 0.5, by, tw, 23);
         ctx.fillStyle = "#ffdd77";
-        ctx.fillText(text, VIEW_W / 2, by + 16);
+        ctx.fillText(text, VIEW_W * 0.5, by + 16);
         ctx.restore();
       }
 
@@ -1178,8 +1761,9 @@ window.DukeEngine = (function () {
 
     function renderAutomap(state) {
       const level = state.level;
-      const cellSize = 6;
-      const pad = 8;
+      const isLarge = level.mapW > 28 || level.mapH > 28;
+      const cellSize = isLarge ? 4 : 6;
+      const pad = isLarge ? 6 : 8;
       const mw = level.mapW * cellSize + pad * 2;
       const mh = level.mapH * cellSize + pad * 2;
       const ox = VIEW_W - mw - 8;
@@ -1204,10 +1788,14 @@ window.DukeEngine = (function () {
             ctx.fillStyle = "#ffb000";
           } else if (c === 9) {
             ctx.fillStyle = "#00b8ff";
+          } else if (c === 16) {
+            ctx.fillStyle = "#ff3344";
           } else if (c === 5) {
             ctx.fillStyle = "#33ff77";
+          } else if (c === 15) {
+            ctx.fillStyle = "#1f6e4a";
           } else if (c === 10) {
-            const d = findDoorAt(level.doors, x, y);
+            const d = doorGrid[y * level.mapW + x];
             ctx.fillStyle = d && d.open > 0.1 ? "#ff44ff" : "#4b4652";
           } else {
             ctx.fillStyle = "#595262";
@@ -1216,45 +1804,52 @@ window.DukeEngine = (function () {
         }
       }
 
+      const dotR = isLarge ? 1.3 : 2;
       for (let i = 0; i < state.pickups.length; i++) {
         const pk = state.pickups[i];
         if (pk.taken) continue;
         if (pk.type === "blue_keycard") {
           ctx.fillStyle = "#00e5ff";
-          ctx.fillRect(x0 + pk.x * cellSize - 2, y0 + pk.y * cellSize - 2, 4, 4);
+          ctx.fillRect(x0 + pk.x * cellSize - dotR, y0 + pk.y * cellSize - dotR, dotR * 2, dotR * 2);
+        } else if (pk.type === "red_keycard") {
+          ctx.fillStyle = "#ff3344";
+          ctx.fillRect(x0 + pk.x * cellSize - dotR, y0 + pk.y * cellSize - dotR, dotR * 2, dotR * 2);
         }
       }
 
+      const exR = isLarge ? 1.8 : 2.5;
       for (let i = 0; i < state.objects.length; i++) {
         const ob = state.objects[i];
         if (ob.type === "exit_terminal") {
           ctx.fillStyle = "#44ff88";
-          ctx.fillRect(x0 + ob.x * cellSize - 2, y0 + ob.y * cellSize - 2, 5, 5);
+          ctx.fillRect(x0 + ob.x * cellSize - exR, y0 + ob.y * cellSize - exR, exR * 2, exR * 2);
         }
       }
 
+      const enR = isLarge ? 1.1 : 1.5;
       for (let i = 0; i < state.enemies.length; i++) {
         const e = state.enemies[i];
         if (e.dead) continue;
         ctx.fillStyle = e.type === "boss" ? "#ff00aa" : "#ff3333";
-        ctx.fillRect(x0 + e.x * cellSize - 1.5, y0 + e.y * cellSize - 1.5, 3, 3);
+        ctx.fillRect(x0 + e.x * cellSize - enR, y0 + e.y * cellSize - enR, enR * 2, enR * 2);
       }
 
       const px = x0 + state.player.x * cellSize;
       const py = y0 + state.player.y * cellSize;
       const dir = state.player.dir;
+      const arrowLen = isLarge ? 4 : 5;
       ctx.fillStyle = "#ffee55";
       ctx.beginPath();
-      ctx.moveTo(px + Math.cos(dir) * 5, py + Math.sin(dir) * 5);
-      ctx.lineTo(px + Math.cos(dir + 2.5) * 4, py + Math.sin(dir + 2.5) * 4);
-      ctx.lineTo(px + Math.cos(dir - 2.5) * 4, py + Math.sin(dir - 2.5) * 4);
+      ctx.moveTo(px + Math.cos(dir) * arrowLen, py + Math.sin(dir) * arrowLen);
+      ctx.lineTo(px + Math.cos(dir + 2.5) * (arrowLen * 0.8), py + Math.sin(dir + 2.5) * (arrowLen * 0.8));
+      ctx.lineTo(px + Math.cos(dir - 2.5) * (arrowLen * 0.8), py + Math.sin(dir - 2.5) * (arrowLen * 0.8));
       ctx.closePath();
       ctx.fill();
 
       ctx.font = "bold 9px 'Courier New', monospace";
       ctx.fillStyle = "#ffb000";
       ctx.textAlign = "left";
-      ctx.fillText("MAP [M]", ox + 6, oy + mh - 3);
+      ctx.fillText(`MAP [M] ${level.code || ""}`, ox + 6, oy + mh - 3);
       ctx.restore();
     }
 
@@ -1271,6 +1866,11 @@ window.DukeEngine = (function () {
 
     return {
       render,
+      recordFrameTime,
+      setResMode,
+      cycleResMode,
+      getResInfo,
+      set onAutoResChange(fn) { onAutoResChange = fn; },
       VIEW_W,
       VIEW_H,
       HUD_H,
@@ -1278,5 +1878,5 @@ window.DukeEngine = (function () {
     };
   }
 
-  return { createRenderer, VIEW_W, VIEW_H, HUD_H, CANVAS_H };
+  return { createRenderer, VIEW_W, VIEW_H, HUD_H, CANVAS_H, RES_PRESETS };
 })();

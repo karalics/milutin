@@ -2,8 +2,8 @@
 (function () {
   const canvas = document.getElementById("game-canvas");
   const container = document.getElementById("game-container");
-  const tex = window.DukeTextures.init();
-  const renderer = window.DukeEngine.createRenderer(canvas, tex);
+  const tex = window.SectorTextures.init();
+  const renderer = window.SectorEngine.createRenderer(canvas, tex);
 
   // Overlays & Buttons
   const menuOverlay = document.getElementById("menu-overlay");
@@ -15,8 +15,24 @@
   const statsGrid = document.getElementById("stats-grid");
 
   const btnStart = document.getElementById("btn-start");
+  const btnLvl1 = document.getElementById("btn-lvl-1");
+  const btnLvl2 = document.getElementById("btn-lvl-2");
+  const menuBadge = document.getElementById("menu-badge");
+  const menuSubtitle = document.getElementById("menu-subtitle");
+  const pauseLevelInfo = document.getElementById("pause-level-info");
+  const winBadge = document.getElementById("win-badge");
+  const winHeading = document.getElementById("win-heading");
+  const winSub = document.getElementById("win-sub");
+  const btnNextLevel = document.getElementById("btn-next-level");
   const btnSoundToggle = document.getElementById("btn-sound-toggle");
+  const btnMusicToggle = document.getElementById("btn-music-toggle");
   const btnCrtToggle = document.getElementById("btn-crt-toggle");
+  const btnResToggle = document.getElementById("btn-res-toggle");
+  const btnResPause = document.getElementById("btn-res-pause");
+  const btnSoundPause = document.getElementById("btn-sound-pause");
+  const btnMusicPause = document.getElementById("btn-music-pause");
+  const menuPerfInfo = document.getElementById("menu-perf-info");
+  const pausePerfInfo = document.getElementById("pause-perf-info");
   const btnResume = document.getElementById("btn-resume");
   const btnRestartPause = document.getElementById("btn-restart-pause");
   const btnMenuPause = document.getElementById("btn-menu-pause");
@@ -28,6 +44,10 @@
   container.classList.add("crt-on");
 
   let mode = "menu"; // menu | playing | paused | gameover | win
+  let selectedLevelId = 1;
+  let activeLevelId = 1;
+  let pendingNextLevelId = null;
+  let pendingCarryOver = null;
 
   // Input-Zustand
   const input = {
@@ -64,11 +84,12 @@
     input.mouseDeltaY = 0;
   }
 
-  const game = window.DukeGame.createGame({
+  const game = window.SectorGame.createGame({
     onGameOver() {
       mode = "gameover";
       releasePointerLock();
       resetInput();
+      window.SectorAudio.setMusicTrack("none");
       const lines = [
         '"My boot...!"',
         '"Damn... not like this!"',
@@ -78,10 +99,28 @@
       gameoverOverlay.classList.remove("hidden");
       clickHint.classList.add("hidden");
     },
-    onLevelWin(stats) {
+    onLevelWin(stats, levelMeta) {
       mode = "win";
       releasePointerLock();
       resetInput();
+      window.SectorAudio.setMusicTrack("none");
+      const lvl = levelMeta || { id: activeLevelId, code: activeLevelId === 2 ? "E1L2" : "E1L1", title: activeLevelId === 2 ? "ALIEN REACTOR" : "TOXIC DEPOT", nextLevelId: activeLevelId === 1 ? 2 : null };
+      activeLevelId = lvl.id;
+      pendingNextLevelId = lvl.nextLevelId;
+
+      // Ausrüstung für den Übergang E1L1 -> E1L2 sichern
+      const st = game.getState();
+      if (st && pendingNextLevelId) {
+        pendingCarryOver = {
+          armor: st.player.armor,
+          hasRpg: !!st.player.weaponsOwned[2],
+          ammoShells: st.player.ammoShells,
+          ammoRockets: st.player.ammoRockets
+        };
+      } else {
+        pendingCarryOver = null;
+      }
+
       const mins = Math.floor(stats.timeElapsed / 60);
       const secs = Math.floor(stats.timeElapsed % 60);
       const timeStr = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
@@ -91,6 +130,19 @@
         <span class="stat-label">Eingesammelte Items</span><span class="stat-val">${stats.items} / ${stats.totalItems}</span>
         <span class="stat-label">Zeit</span><span class="stat-val">${timeStr}</span>
       `;
+
+      if (lvl.id === 1) {
+        if (winBadge) winBadge.textContent = "E1L1 ABGESCHLOSSEN";
+        if (winHeading) winHeading.textContent = "HAIL TO THE KING, BABY!";
+        if (winSub) winSub.textContent = "Toxic Depot gesäubert. Bereit für das große E1L2 — ALIEN REACTOR!";
+        if (btnNextLevel) btnNextLevel.classList.remove("hidden");
+      } else {
+        if (winBadge) winBadge.textContent = "E1L2 ABGESCHLOSSEN";
+        if (winHeading) winHeading.textContent = "EPISODE 1 KOMPLETT!";
+        if (winSub) winSub.textContent = "Alien Reactor neutralisiert. Hail to the King, Baby!";
+        if (btnNextLevel) btnNextLevel.classList.add("hidden");
+      }
+
       winOverlay.classList.remove("hidden");
       clickHint.classList.add("hidden");
     }
@@ -123,17 +175,59 @@
     }
   });
 
-  // ==================== MODI & BUTTONS ====================
-  function startNewGame() {
-    window.DukeAudio.ensureContext();
+  // ==================== LEVEL-AUSWAHL & MODI ====================
+  function syncLevelSelectorUI() {
+    const lvls = (window.SectorLevel && window.SectorLevel.LEVEL_CATALOG) || [];
+    const meta = lvls.find((l) => l.id === selectedLevelId) || lvls[0] || { id: 1, code: "E1L1", title: "TOXIC DEPOT", size: "26×26" };
+    if (menuBadge) menuBadge.textContent = `BUILD-ENGINE TRIBUTE • ${meta.code} • ${meta.size}`;
+    if (menuSubtitle) menuSubtitle.textContent = meta.title;
+    if (btnStart) btnStart.textContent = `${meta.code} STARTEN`;
+    if (btnLvl1) btnLvl1.classList.toggle("btn-level-active", selectedLevelId === 1);
+    if (btnLvl2) btnLvl2.classList.toggle("btn-level-active", selectedLevelId === 2);
+  }
+
+  function selectMenuLevel(lvlId) {
+    window.SectorAudio.ensureContext(true);
+    window.SectorAudio.playUiClick();
+    selectedLevelId = lvlId === 2 ? 2 : 1;
+    syncLevelSelectorUI();
+    if (mode === "menu") {
+      setupMenuPreview(selectedLevelId);
+      renderer.setResMode(renderer.getResInfo().mode); // setzt Level-Cache für neue Karte sauber zurück
+    }
+  }
+
+  function startNewGame(levelId, carryOver) {
+    window.SectorAudio.ensureContext(true);
+    window.SectorAudio.playUiClick();
+    const targetId = levelId || selectedLevelId || 1;
+    activeLevelId = targetId;
+    selectedLevelId = targetId;
+    syncLevelSelectorUI();
     menuOverlay.classList.add("hidden");
     pauseOverlay.classList.add("hidden");
     gameoverOverlay.classList.add("hidden");
     winOverlay.classList.add("hidden");
-    game.initState();
+    game.initState(targetId, carryOver || null);
+    const st = game.getState();
+    if (st && pauseLevelInfo) {
+      pauseLevelInfo.textContent = `${st.level.name} • Drücke ESC zum Fortsetzen.`;
+    }
     mode = "playing";
+    window.SectorAudio.setMusicPaused(false);
+    window.SectorAudio.setCombatIntensity(0.25, false);
+    window.SectorAudio.setMusicTrack("gameplay");
     resetInput();
     requestPointerLock();
+  }
+
+  function startNextCampaignLevel() {
+    if (!pendingNextLevelId) return;
+    const nextId = pendingNextLevelId;
+    const carry = pendingCarryOver;
+    pendingNextLevelId = null;
+    pendingCarryOver = null;
+    startNewGame(nextId, carry);
   }
 
   function pauseGame() {
@@ -141,6 +235,8 @@
     mode = "paused";
     const st = game.getState();
     if (st) st.paused = true;
+    window.SectorAudio.playUiClick();
+    window.SectorAudio.setMusicPaused(true);
     releasePointerLock();
     resetInput();
     clickHint.classList.add("hidden");
@@ -149,15 +245,20 @@
 
   function resumeGame() {
     if (mode !== "paused") return;
+    window.SectorAudio.ensureContext(true);
+    window.SectorAudio.playUiClick();
     pauseOverlay.classList.add("hidden");
     const st = game.getState();
     if (st) st.paused = false;
     mode = "playing";
+    window.SectorAudio.setMusicPaused(false);
     resetInput();
     requestPointerLock();
   }
 
   function returnToMenu() {
+    window.SectorAudio.ensureContext(true);
+    window.SectorAudio.playUiClick();
     mode = "menu";
     releasePointerLock();
     resetInput();
@@ -166,33 +267,109 @@
     gameoverOverlay.classList.add("hidden");
     winOverlay.classList.add("hidden");
     menuOverlay.classList.remove("hidden");
+    window.SectorAudio.setMusicPaused(false);
+    window.SectorAudio.setMusicTrack("menu");
     setupMenuPreview();
   }
 
-  btnStart.addEventListener("click", startNewGame);
+  function syncAudioButtons() {
+    const sOn = window.SectorAudio.isEnabled();
+    const mOn = window.SectorAudio.isMusicEnabled();
+    const sTxt = sOn ? "SOUND: AN" : "SOUND: AUS";
+    const mTxt = mOn ? "MUSIK: AN" : "MUSIK: AUS";
+    if (btnSoundToggle) btnSoundToggle.textContent = sTxt;
+    if (btnSoundPause) btnSoundPause.textContent = sTxt;
+    if (btnMusicToggle) btnMusicToggle.textContent = mTxt;
+    if (btnMusicPause) btnMusicPause.textContent = mTxt;
+  }
+
+  function handleToggleSound() {
+    const next = !window.SectorAudio.isEnabled();
+    window.SectorAudio.setEnabled(next);
+    if (next) {
+      window.SectorAudio.ensureContext(true);
+      window.SectorAudio.playUiClick();
+      window.SectorAudio.setMusicPaused(mode === "paused");
+      if (mode === "menu") window.SectorAudio.setMusicTrack("menu");
+      else if (mode === "playing" || mode === "paused") window.SectorAudio.setMusicTrack("gameplay");
+    }
+    syncAudioButtons();
+  }
+
+  function handleToggleMusic() {
+    window.SectorAudio.ensureContext(true);
+    window.SectorAudio.playUiClick();
+    const next = !window.SectorAudio.isMusicEnabled();
+    window.SectorAudio.setMusicEnabled(next);
+    if (next && window.SectorAudio.isEnabled()) {
+      window.SectorAudio.setMusicPaused(mode === "paused");
+      if (mode === "menu") window.SectorAudio.setMusicTrack("menu");
+      else if (mode === "playing" || mode === "paused") window.SectorAudio.setMusicTrack("gameplay");
+    }
+    syncAudioButtons();
+  }
+
+  btnStart.addEventListener("click", () => startNewGame(selectedLevelId, null));
+  if (btnLvl1) btnLvl1.addEventListener("click", () => selectMenuLevel(1));
+  if (btnLvl2) btnLvl2.addEventListener("click", () => selectMenuLevel(2));
+  if (btnNextLevel) btnNextLevel.addEventListener("click", startNextCampaignLevel);
   btnResume.addEventListener("click", resumeGame);
-  btnRestartPause.addEventListener("click", startNewGame);
+  btnRestartPause.addEventListener("click", () => startNewGame(activeLevelId, null));
   btnMenuPause.addEventListener("click", returnToMenu);
-  btnRetry.addEventListener("click", startNewGame);
+  btnRetry.addEventListener("click", () => startNewGame(activeLevelId, null));
   btnMenuOver.addEventListener("click", returnToMenu);
-  btnPlayAgain.addEventListener("click", startNewGame);
+  btnPlayAgain.addEventListener("click", () => startNewGame(activeLevelId, null));
   btnMenuWin.addEventListener("click", returnToMenu);
 
-  btnSoundToggle.addEventListener("click", () => {
-    const next = !window.DukeAudio.isEnabled();
-    window.DukeAudio.setEnabled(next);
-    btnSoundToggle.textContent = next ? "SOUND: AN" : "SOUND: AUS";
-  });
+  if (btnSoundToggle) btnSoundToggle.addEventListener("click", handleToggleSound);
+  if (btnSoundPause) btnSoundPause.addEventListener("click", handleToggleSound);
+  if (btnMusicToggle) btnMusicToggle.addEventListener("click", handleToggleMusic);
+  if (btnMusicPause) btnMusicPause.addEventListener("click", handleToggleMusic);
 
   btnCrtToggle.addEventListener("click", () => {
+    window.SectorAudio.ensureContext(true);
+    window.SectorAudio.playUiClick();
+    if (mode === "menu") window.SectorAudio.setMusicTrack("menu");
     const on = container.classList.toggle("crt-on");
     btnCrtToggle.textContent = on ? "CRT-LOOK: AN" : "CRT-LOOK: AUS";
   });
 
+  // ==================== GRAFIK-AUFLÖSUNG & AUTO-RESOLUTION UI ====================
+  let lastPerfUiUpdate = 0;
+
+  function updateResUI() {
+    const info = renderer.getResInfo();
+    const modeLabel = info.mode === "auto" ? "AUTO" : info.label;
+    const btnText = `GRAFIK: ${modeLabel}`;
+    if (btnResToggle) btnResToggle.textContent = btnText;
+    if (btnResPause) btnResPause.textContent = btnText;
+
+    const statusText = info.mode === "auto"
+      ? `Auflösung: AUTO (${info.label} ${info.rw}×${info.rh}) • ${info.fps} FPS`
+      : `Auflösung: ${info.label} (${info.rw}×${info.rh}) • ${info.fps} FPS`;
+    if (menuPerfInfo) menuPerfInfo.textContent = statusText;
+    if (pausePerfInfo) pausePerfInfo.textContent = statusText;
+  }
+
+  function handleCycleRes() {
+    renderer.cycleResMode();
+    updateResUI();
+  }
+
+  if (btnResToggle) btnResToggle.addEventListener("click", handleCycleRes);
+  if (btnResPause) btnResPause.addEventListener("click", handleCycleRes);
+
+  renderer.onAutoResChange = (preset) => {
+    updateResUI();
+    if (mode === "playing") {
+      game.addSystemMessage(`Auto-Auflösung: ${preset.label} (${preset.rw}×${preset.rh})`, "#5ef2ff", 2.4);
+    }
+  };
+
   // ==================== MAUS & TASTATUR ====================
   canvas.addEventListener("mousedown", (e) => {
     if (mode !== "playing") return;
-    window.DukeAudio.ensureContext();
+    window.SectorAudio.ensureContext(true);
     if (document.pointerLockElement !== canvas) {
       requestPointerLock();
     }
@@ -272,26 +449,51 @@
     if (mode === "playing") pauseGame();
   });
 
-  // Initialer Zustand für coole Hintergrund-Vorschau im Menü (Blick in die Haupthalle mit Gegnern!)
-  function setupMenuPreview() {
-    const st = game.initState();
+  // Initialer Zustand für coole Hintergrund-Vorschau im Menü (je nach gewähltem Level E1L1 oder E1L2!)
+  function setupMenuPreview(levelId) {
+    const st = game.initState(levelId || selectedLevelId || 1, null);
     st.previewMode = true;
-    st.player.x = 3.2;
-    st.player.y = 13.8;
-    st.player.dir = -Math.PI / 2;
+    const cam = st.level.previewCam || { x: 3.2, y: 13.8, dir: -Math.PI / 2 };
+    st.player.x = cam.x;
+    st.player.y = cam.y;
+    st.player.dir = cam.dir;
     st.player.weapon = 1;
     st.player.weaponsOwned[1] = true;
+    if (pauseLevelInfo) {
+      pauseLevelInfo.textContent = `${st.level.name} • Drücke ESC zum Fortsetzen.`;
+    }
   }
 
-  setupMenuPreview();
+  if (menuOverlay) {
+    menuOverlay.addEventListener("click", () => {
+      if (mode === "menu") {
+        window.SectorAudio.ensureContext(true);
+        window.SectorAudio.setMusicTrack("menu");
+      }
+    });
+  }
+
+  syncLevelSelectorUI();
+  setupMenuPreview(selectedLevelId);
+  updateResUI();
+  syncAudioButtons();
 
   // ==================== GAME LOOP ====================
   let lastTime = performance.now();
   let menuTime = 0;
 
   function frame(now) {
-    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    const rawDtMs = now - lastTime;
+    const dt = Math.min(0.05, rawDtMs / 1000);
     lastTime = now;
+
+    if (!document.hidden && rawDtMs > 0 && rawDtMs < 120) {
+      renderer.recordFrameTime(rawDtMs);
+    }
+    if ((mode === "menu" || mode === "paused") && now - lastPerfUiUpdate > 500) {
+      lastPerfUiUpdate = now;
+      updateResUI();
+    }
 
     if (mode === "playing") {
       game.update(dt, input);
@@ -308,9 +510,10 @@
           st.enemies[i].animTimer += dt;
         }
         st.level.time += dt;
-        st.dynamicLights = st.level.staticLights.map(sl => ({
+        st.dynamicLights = st.level.staticLights.map((sl, i) => ({
+          staticIdx: i,
           x: sl.x, y: sl.y, z: sl.z, radius: sl.radius, r: sl.r, g: sl.g, b: sl.b,
-          intensity: sl.intensity * (sl.pulseSpeed ? 0.78 + 0.22 * Math.sin(st.level.time * sl.pulseSpeed) : 1)
+          intensity: sl.intensity * (sl.pulseSpeed ? 0.78 + 0.22 * Math.sin(st.level.time * sl.pulseSpeed + i * 1.3) : 1)
         }));
       }
     }
@@ -325,11 +528,14 @@
   }
 
   // Debug-Zugriff im Fenster (hilfreich für Tests)
-  window.__DUKE_APP__ = {
+  window.__SECTOR_APP__ = {
     game,
     renderer,
     getMode: () => mode,
-    startNewGame
+    getSelectedLevel: () => selectedLevelId,
+    selectMenuLevel,
+    startNewGame,
+    startNextCampaignLevel
   };
 
   requestAnimationFrame(frame);

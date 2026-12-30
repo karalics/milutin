@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DUKE 3D — TOXIC DEPOT (Browser Edition)</title>
+  <title>SECTOR 3D — TOXIC DEPOT (Browser Edition)</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23181420'/%3E%3Crect x='3' y='3' width='10' height='10' fill='%23ffb000'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -13,16 +14,24 @@
     <!-- Titelbildschirm -->
     <div id="menu-overlay" class="overlay">
       <div class="menu-box title-box">
-        <div class="title-badge">BUILD-ENGINE TRIBUTE • EPISODE 1 • LEVEL 1</div>
-        <h1 class="game-title">DUKE<span>3D</span></h1>
-        <h2 class="game-subtitle">TOXIC DEPOT</h2>
-        <p class="duke-quote">"It's time to kick ass and chew bubble gum... and I'm all outta gum."</p>
+        <div id="menu-badge" class="title-badge">BUILD-ENGINE TRIBUTE • E1L1 • 26×26</div>
+        <h1 class="game-title">SECTOR<span>3D</span></h1>
+        <h2 id="menu-subtitle" class="game-subtitle">TOXIC DEPOT</h2>
+        <p class="sector-quote">"It's time to kick ass and chew bubble gum... and I'm all outta gum."</p>
+
+        <div class="level-selector" role="group" aria-label="Level wählen">
+          <button id="btn-lvl-1" class="btn-level btn-level-active">E1L1: TOXIC DEPOT</button>
+          <button id="btn-lvl-2" class="btn-level">E1L2: ALIEN REACTOR</button>
+        </div>
 
         <div class="menu-actions">
-          <button id="btn-start" class="btn-primary">LEVEL STARTEN</button>
+          <button id="btn-start" class="btn-primary">E1L1 STARTEN</button>
           <button id="btn-sound-toggle" class="btn-secondary">SOUND: AN</button>
+          <button id="btn-music-toggle" class="btn-secondary">MUSIK: AN</button>
           <button id="btn-crt-toggle" class="btn-secondary">CRT-LOOK: AN</button>
+          <button id="btn-res-toggle" class="btn-secondary">GRAFIK: AUTO</button>
         </div>
+        <div id="menu-perf-info" class="perf-info">Auflösung: AUTO (640×288) • 60 FPS</div>
 
         <div class="controls-grid">
           <div class="ctrl-item"><span class="key">W A S D</span> Bewegen</div>
@@ -43,20 +52,24 @@
     <div id="pause-overlay" class="overlay hidden">
       <div class="menu-box">
         <h2 class="screen-heading">PAUSE</h2>
-        <p class="screen-sub">Drücke <span class="key">ESC</span> oder klicke unten, um weiterzuspielen.</p>
+        <p id="pause-level-info" class="screen-sub">E1L1: TOXIC DEPOT • Drücke ESC zum Fortsetzen.</p>
         <div class="menu-actions">
           <button id="btn-resume" class="btn-primary">WEITERSPIELEN</button>
+          <button id="btn-sound-pause" class="btn-secondary">SOUND: AN</button>
+          <button id="btn-music-pause" class="btn-secondary">MUSIK: AN</button>
+          <button id="btn-res-pause" class="btn-secondary">GRAFIK: AUTO</button>
           <button id="btn-restart-pause" class="btn-secondary">LEVEL NEU STARTEN</button>
           <button id="btn-menu-pause" class="btn-secondary">HAUPTMENÜ</button>
         </div>
+        <div id="pause-perf-info" class="perf-info">Auflösung: AUTO (640×288) • 60 FPS</div>
       </div>
     </div>
 
     <!-- Game Over -->
     <div id="gameover-overlay" class="overlay hidden">
       <div class="menu-box gameover-box">
-        <h2 class="screen-heading danger">DUKE IST GEFALLEN</h2>
-        <p id="gameover-quote" class="duke-quote">"My boot...!"</p>
+        <h2 class="screen-heading danger">SECTOR IST GEFALLEN</h2>
+        <p id="gameover-quote" class="sector-quote">"My boot...!"</p>
         <div class="menu-actions">
           <button id="btn-retry" class="btn-primary">NOCHMAL VERSUCHEN</button>
           <button id="btn-menu-over" class="btn-secondary">HAUPTMENÜ</button>
@@ -67,12 +80,13 @@
     <!-- Level Geschafft -->
     <div id="win-overlay" class="overlay hidden">
       <div class="menu-box win-box">
-        <div class="title-badge">E1L1 ABGESCHLOSSEN</div>
-        <h2 class="screen-heading victory">HAIL TO THE KING, BABY!</h2>
-        <p class="screen-sub">Toxic Depot gesäubert. Alien-Bedrohung neutralisiert.</p>
+        <div id="win-badge" class="title-badge">E1L1 ABGESCHLOSSEN</div>
+        <h2 id="win-heading" class="screen-heading victory">HAIL TO THE KING, BABY!</h2>
+        <p id="win-sub" class="screen-sub">Toxic Depot gesäubert. Alien-Bedrohung neutralisiert.</p>
         <div id="stats-grid" class="stats-grid"></div>
         <div class="menu-actions">
-          <button id="btn-play-again" class="btn-primary">LEVEL NOCHMAL SPIELEN</button>
+          <button id="btn-next-level" class="btn-primary">NÄCHSTES LEVEL (E1L2)</button>
+          <button id="btn-play-again" class="btn-secondary">LEVEL NOCHMAL SPIELEN</button>
           <button id="btn-menu-win" class="btn-secondary">HAUPTMENÜ</button>
         </div>
       </div>
